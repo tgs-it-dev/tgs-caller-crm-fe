@@ -1,6 +1,7 @@
 import type { components } from '@/lib/generated/schema'
 import { readApiError, type FieldError } from '@/lib/apiError'
 import { apiUrl } from '@/lib/apiUrl'
+import { clientContextHeaders, SIGN_IN_WAIT_MS } from '@/lib/clientContext'
 import type { TimeZoneName } from '@/lib/format'
 import { deleteSession, saveSession, type SavedSession } from '@/lib/sessionStore'
 
@@ -43,16 +44,21 @@ export async function authError(res: Response): Promise<AuthError> {
   return new AuthError(message, status, code, fields)
 }
 
-function postJson(path: string, body: unknown): Promise<Response> {
+/**
+ * Login, refresh and logout carry the browser's details for the sign-in record
+ * (`lib/clientContext.ts`). Login waits up to `contextWaitMs` for them; the
+ * others send only what is already collected, so they are never held up.
+ */
+async function postJson(path: string, body: unknown, contextWaitMs = 0): Promise<Response> {
   return fetch(apiUrl(path), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(await clientContextHeaders(contextWaitMs)) },
     body: JSON.stringify(body),
   })
 }
 
 export async function login(payload: LoginRequest): Promise<TokenResponse> {
-  const res = await postJson('/auth/login', payload)
+  const res = await postJson('/auth/login', payload, SIGN_IN_WAIT_MS)
   if (!res.ok) throw await authError(res)
   return res.json() as Promise<TokenResponse>
 }
