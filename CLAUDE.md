@@ -1011,6 +1011,54 @@ email; everyone signs in by username. The first two are one component,
 - **It discourages, it doesn't prevent.** Developer tools get around it, and no
   website can stop a screenshot.
 
+## Sign-in details and the security desk
+
+**Sign-in details.** `lib/clientContext.ts` collects what the browser says about
+itself once per page load (a device ID in localStorage, a fingerprint with a
+drawing, WebGL and audio test, a hardware-only hash, Client Hints, screen,
+timezone, languages and so on) and sends it as the `X-Client-Context` header on
+login, refresh, logout and forgot-password, for the backend's sign-in record.
+
+- Login and forgot-password wait for it at most 200 ms; refresh and logout send
+  only what is already collected. Any failure means no header, never a failed
+  request.
+- The shape follows `KNOWN_KEYS` in the backend's `src/services/client_context.py`,
+  which drops anything else and caps every value.
+- Nothing is collected on `/ops`.
+
+**The security desk** lives at `/ops` and is linked from nowhere: no role map,
+sidebar or desk switcher knows it. Its API (`/ops/*` in the backend) is left
+out of the OpenAPI document, so its types are hand-written in `lib/ops/types.ts`.
+
+- **One login page.** A desk account signs in on `/login`. Its access token
+  carries `typ: "ops"` (`isDeskToken` in `lib/ops/desk.ts`); the login page then
+  stores the pair in the desk's own sessionStorage, never the CRM session, and
+  goes to `/ops`. Anything else continues exactly as before.
+- **Outside the CRM's providers.** `AppProviders` skips `CurrentUserProvider`,
+  `SessionKeeper`, `CopyGuard` and `ScreenGuard` under `/ops`, so the desk can
+  copy, never blurs, and never touches a CRM session in the same browser.
+- **`OpsShell`** (`components/ops/`) renders nothing without a desk session: a
+  signed-out visitor goes to `/login`, a CRM user to their own landing page. It
+  renews the desk's tokens through the normal `/auth/refresh`, and Sign out calls
+  `/auth/logout`. The desk's API answers every refusal as a plain 404, so
+  `deskFetch` asks `/ops/me` before reading a 404 as "not found".
+- **Pages:** Overview, People, Sessions, Browsers and Login attempts, plus an IP
+  page. A detail is the section's own page with `?id=` (`?ip=` for an IP), read in
+  `components/ops/routes.tsx`, whose Suspense sits inside the client component:
+  a boundary in the server page makes Next fall back to a full page load.
+- **Facts and hints stay apart.** Alerts (facts) and hints (possibilities) are
+  two lists; a hint opens onto its evidence. "Browser", not "device": a device ID
+  lives in one browser profile. Words like "same computer" appear only in hints.
+- **Maps.** `LocationMap` draws `lib/ops/worldOutline.ts` (Natural Earth 110m,
+  converted once, no map library or outside service) with a pin per city, red for
+  a hosting provider, zoomed to fit. "Open on map" links to OpenStreetMap only on
+  click. Locations say "approximate", and the footer carries the DB-IP credit.
+- **Times** are drawn in the viewer's own zone, named in the header, since the
+  desk has no CRM user and no saved zone.
+- **Mocks** are in `mocks/ops.ts`: `sec.desk` / `password1` signs in on the mock
+  login, over seeded data built relative to now. Its routes pass Next's own
+  `/ops/*/index.txt` files through, since the pages and the mock API share `/ops`.
+
 ## UI conventions
 
 - **MUI is the component layer; Tailwind is for layout/spacing utilities.**
