@@ -18,6 +18,10 @@ export default function AppProviders({ children }: { children: ReactNode }) {
   // long. Keyed on the path too, since a page loaded on /ops collects nothing
   // until the tab moves off it (to /login, say).
   useEffect(() => startClientContext(), [pathname])
+  // The security desk has its own session and shell (components/ops/OpsShell),
+  // so none of the CRM's providers run there: no CRM user is loaded, no CRM
+  // session is renewed or ended, and copying works and the screen never blurs.
+  const desk = pathname === '/ops' || pathname.startsWith('/ops/')
 
   return (
     // `prepend` puts Emotion's styles above Tailwind's stylesheet, so Tailwind
@@ -27,12 +31,16 @@ export default function AppProviders({ children }: { children: ReactNode }) {
     <AppRouterCacheProvider options={{ prepend: true }}>
       <ThemeProvider theme={theme}>
         <MockProvider>
-          <CurrentUserProvider>
-            <SessionKeeper />
-            <CopyGuard />
-            <ScreenGuard />
-            {children}
-          </CurrentUserProvider>
+          {desk ? (
+            children
+          ) : (
+            <CurrentUserProvider>
+              <SessionKeeper />
+              <CopyGuard />
+              <ScreenGuard />
+              {children}
+            </CurrentUserProvider>
+          )}
         </MockProvider>
       </ThemeProvider>
     </AppRouterCacheProvider>

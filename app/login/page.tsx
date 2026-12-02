@@ -16,6 +16,7 @@ import {
   storeSession,
 } from '@/lib/auth'
 import { waitForMocking } from '@/lib/mockReady'
+import { hasDeskSession, isDeskToken, storeDeskSession } from '@/lib/ops/desk'
 import { withSession } from '@/lib/session'
 
 const MIN_PASSWORD_LENGTH = 8
@@ -131,6 +132,11 @@ export default function LoginPage() {
   // Already signed in? Skip the form and land straight on the workspace — even
   // when the access token has expired but the session can still be renewed.
   useEffect(() => {
+    // A security desk session in this tab goes back to the desk.
+    if (hasDeskSession()) {
+      router.replace('/ops')
+      return
+    }
     if (!readToken()) return
 
     waitForMocking()
@@ -154,6 +160,13 @@ export default function LoginPage() {
     try {
       await waitForMocking()
       const tokens = await login({ username, password })
+      // A security desk account: its tokens go to the desk's own storage, never
+      // the CRM session, and it has no CRM profile to load.
+      if (isDeskToken(tokens.access_token)) {
+        storeDeskSession(tokens)
+        router.replace('/ops')
+        return
+      }
       await storeSession(tokens)
 
       // Profile for the sidebar / gates — same `GET /auth/me` payload.
