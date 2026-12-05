@@ -1,6 +1,7 @@
 import type { components } from '@/lib/generated/schema'
 import { apiUrl } from '@/lib/apiUrl'
 import { authError } from '@/lib/auth'
+import { clientContextHeaders, SIGN_IN_WAIT_MS } from '@/lib/clientContext'
 
 export type Invitation = components['schemas']['InvitationResponse']
 type Session = components['schemas']['TokenResponse']
@@ -50,7 +51,8 @@ export function resetPassword(token: string, newPassword: string): Promise<Sessi
 export async function requestPasswordReset(email: string): Promise<void> {
   const res = await fetch(apiUrl('/auth/password/forgot'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    // The browser's details, for the sign-in record, as on login.
+    headers: { 'Content-Type': 'application/json', ...(await clientContextHeaders(SIGN_IN_WAIT_MS)) },
     body: JSON.stringify({ email }),
   })
   if (!res.ok) throw await authError(res)

@@ -1,4 +1,5 @@
 import { rest } from 'msw'
+import { deskLogin, deskLogout, deskRefresh, opsHandlers } from './ops'
 import type { FieldError } from '../lib/apiError'
 import { roleSatisfies, type Role } from '../lib/auth'
 import type { CardEditRequestItem, FronterDetails } from '../lib/callbacks'
@@ -3701,6 +3702,9 @@ export const handlers = [
     )
 
     if (!user) {
+      // Only after the CRM check fails is the security desk tried, as the API does.
+      const desk = deskLogin(username, password)
+      if (desk) return res(ctx.status(200), ctx.json(desk))
       return res(
         ctx.status(401),
         ctx.json(authErrorBody('Incorrect username or password', 'auth.invalid_credentials'))
@@ -3715,6 +3719,8 @@ export const handlers = [
     const user = MOCK_REFRESH_TOKENS.get(refresh_token)
 
     if (!user) {
+      const desk = deskRefresh(refresh_token)
+      if (desk) return res(ctx.status(200), ctx.json(desk))
       return res(
         ctx.status(401),
         ctx.json(authErrorBody('Invalid refresh token', 'auth.invalid_refresh_token'))
@@ -3728,6 +3734,7 @@ export const handlers = [
   rest.post('/auth/logout', async (req, res, ctx) => {
     const { refresh_token } = await req.json()
     MOCK_REFRESH_TOKENS.delete(refresh_token)
+    deskLogout(refresh_token)
     return res(ctx.status(204))
   }),
 
@@ -6563,4 +6570,15 @@ export const handlers = [
     MOCK_UPLOAD_KEYS.delete(upload.id)
     return res(ctx.status(200), ctx.json(mockUploadItem(upload)))
   }),
+  // The security desk, over the same mock users (mocks/ops.ts).
+  ...opsHandlers(() =>
+    MOCK_USERS.map((u) => ({
+      id: u.id,
+      name: u.name,
+      username: u.username,
+      roles: u.roles,
+      team: MOCK_TEAMS.find((t) => t.id === u.team_id)?.name ?? null,
+      active: u.active,
+    }))
+  ),
 ]
