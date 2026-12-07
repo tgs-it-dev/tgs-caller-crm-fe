@@ -14,9 +14,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AWS_REGION: us-west-1
+  AWS_REGION: us-east-1
   S3_BUCKET: crm.happyassist.ai
-  NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+  CLOUDFRONT_DISTRIBUTION_ID: E3PE67UKHMP0PL
+  # CloudFront routes /api/* to the backend and strips the /api prefix.
+  NEXT_PUBLIC_API_URL: https://crm.happyassist.io/api
 
 jobs:
   deploy:
@@ -46,8 +48,11 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::405254329457:role/tgs-caller-crm-fe-github-actions-deploy-role
+          role-to-assume: arn:aws:iam::987393894978:role/happyassist-prod-site-deploy
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Sync to S3
         run: aws s3 sync ./out s3://$S3_BUCKET --delete
+
+      - name: Invalidate CloudFront cache
+        run: aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --paths "/*"
