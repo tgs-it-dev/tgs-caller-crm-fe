@@ -159,13 +159,7 @@ function Desk({ children }: { children: ReactNode }) {
         </nav>
       </header>
       <main className="flex flex-1 flex-col gap-5 px-6 py-6">{children}</main>
-      <footer className="px-6 pb-6 text-xs text-slate">
-        IP geolocation by{' '}
-        <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer" className="text-status-blue hover:underline">
-          DB-IP
-        </a>
-        . Locations are approximate.
-      </footer>
+      <footer className="px-6 pb-6 text-xs text-slate">Locations come from the IP address and are approximate.</footer>
     </div>
   )
 }

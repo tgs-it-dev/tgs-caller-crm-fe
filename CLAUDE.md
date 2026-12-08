@@ -1052,7 +1052,8 @@ out of the OpenAPI document, so its types are hand-written in `lib/ops/types.ts`
 - **Maps.** `LocationMap` draws `lib/ops/worldOutline.ts` (Natural Earth 110m,
   converted once, no map library or outside service) with a pin per city, red for
   a hosting provider, zoomed to fit. "Open on map" links to OpenStreetMap only on
-  click. Locations say "approximate", and the footer carries the DB-IP credit.
+  click. Locations say "approximate", and the footer says so; they come from the
+  backend's IPinfo lookup, which needs no credit line on our plan.
 - **Times** are drawn in the viewer's own zone, named in the header, since the
   desk has no CRM user and no saved zone.
 - **Mocks** are in `mocks/ops.ts`: `sec.desk` / `password1` signs in on the mock
