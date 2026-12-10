@@ -12,8 +12,10 @@ shapes.
 - Next.js (App Router, Turbopack), React 18, TypeScript (`strict: true`),
   MUI (`@mui/material` v9 + `@mui/icons-material` + `@mui/material-nextjs`),
   Emotion, Tailwind CSS v3.
-- **Node >= 20.9** is required — `nvm use 20` before running `npm run dev`; the
-  system default may be Node 16, which fails silently-ish (no listening port).
+- **Node 24** is required: `nvm use 24` before running `npm install` or
+  `npm run dev`. CI deploys with it too. Node 20's npm (10.8) can't install this
+  lock file, and the test tools (Vitest 5, jsdom 31) need Node 22.22 or newer.
+  The system default may be Node 16, which fails silently-ish (no listening port).
 - `msw` mocks the backend in the browser (`app/providers/MockProvider.tsx`
   starts the worker; handlers in `mocks/handlers.ts`). Use mocks to build UI
   ahead of backend endpoints — the real backend stubs unbuilt routes with 501.
