@@ -1,0 +1,417 @@
+'use client'
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { DateRangePicker } from '@/components/admin/DateRangePicker'
+import { ClosersView } from '@/components/admin/vicidial/ClosersView'
+import { ConversionView } from '@/components/admin/vicidial/ConversionView'
+import { DispositionsView } from '@/components/admin/vicidial/DispositionsView'
+import { Notice } from '@/components/admin/vicidial/parts'
+import { SyncChip, SyncDialog, type SyncState } from '@/components/admin/vicidial/SyncStatus'
+import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
+import { Button } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
+import { PageShell } from '@/components/ui/PageShell'
+import { Segmented } from '@/components/ui/Segmented'
+import { Select } from '@/components/ui/Select'
+import { isSuperAdmin } from '@/lib/auth'
+import { formatInstant } from '@/lib/format'
+import { waitForMocking } from '@/lib/mockReady'
+import { can } from '@/lib/permissions'
+import { withSession } from '@/lib/session'
+import { listTeams, type Team } from '@/lib/teams'
+import { listUsers, type User } from '@/lib/users'
+import {
+  GRANULARITIES,
+  PAGE_SIZE,
+  STAGES,
+  VIEWS,
+  dialerToday,
+  fetchAgentDispositions,
+  fetchCloserPerformance,
+  fetchConversion,
+  fetchSyncRuns,
+  periodLabel,
+  problemOf,
+  rangeProblem,
+  readFilters,
+  type CloserReport,
+  type ConversionReport,
+  type DispositionsReport,
+  type StatsFilters,
+  type StatsProblem,
+} from '@/lib/vicidialStats'
+
+type Loaded =
+  | { view: 'dispositions'; report: DispositionsReport }
+  | { view: 'closers'; report: CloserReport }
+  | { view: 'conversion'; report: ConversionReport }
+
+type LoadState =
+  | { status: 'loading'; previous: Loaded | null }
+  | { status: 'failed'; problem: StatsProblem }
+  | { status: 'ready'; loaded: Loaded }
+
+// The data changes every 15 minutes, so coming back to the tab reloads it no sooner.
+const STALE_AFTER_MS = 15 * 60 * 1000
+
+/** Loading again, keeping what was shown so the table doesn't blink away. */
+function reloading(load: LoadState): LoadState {
+  if (load.status === 'ready') return { status: 'loading', previous: load.loaded }
+  return { status: 'loading', previous: load.status === 'loading' ? load.previous : null }
+}
+
+function load(filters: StatsFilters, token: string, signal: AbortSignal): Promise<Loaded> {
+  if (filters.view === 'closers') {
+    return fetchCloserPerformance(filters, filters.page, token, signal).then((report) => ({
+      view: 'closers' as const,
+      report,
+    }))
+  }
+  if (filters.view === 'conversion') {
+    return fetchConversion(filters, token, signal).then((report) => ({ view: 'conversion' as const, report }))
+  }
+  return fetchAgentDispositions(filters, filters.page, token, signal).then((report) => ({
+    view: 'dispositions' as const,
+    report,
+  }))
+}
+
+/**
+ * The dialer's own figures for each agent and closer, brought over by the
+ * backend's sync and read from its tables. Nothing here calls the dialer, and
+ * no rate is worked out in the browser: every figure is the API's.
+ *
+ * The filters live in the URL, so a refresh, Back or a shared link shows the
+ * same view.
+ */
+export function VicidialStatsScreen() {
+  const params = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
+  const { user } = useCurrentUser()
+  const roles = user?.roles ?? []
+  const superAdmin = isSuperAdmin(roles)
+  const canSync = can(roles, 'stats.vicidial.sync')
+
+  const query = params.toString()
+  // A Team Admin's reach is their own team, so a link carrying a team or the
+  // unmapped switch (a Super Admin's) is read without them, as Agent stats does.
+  const filters = useMemo(() => {
+    const read = readFilters(new URLSearchParams(query))
+    return superAdmin ? read : { ...read, teamId: null, includeUnmapped: false }
+  }, [query, superAdmin])
+  const range = useMemo(() => ({ start: filters.start, end: filters.end }), [filters.start, filters.end])
+  const today = dialerToday()
+  const rangeIssue = rangeProblem(range, today)
+
+  const [state, setState] = useState<LoadState>({ status: 'loading', previous: null })
+  // A 422 from the API: said on the filter bar, with the last good view kept.
+  const [serverIssue, setServerIssue] = useState<string | null>(null)
+  const [sync, setSync] = useState<SyncState>({ status: 'loading' })
+  const [syncing, setSyncing] = useState(false)
+  const [queuedNote, setQueuedNote] = useState(false)
+  const [teams, setTeams] = useState<Team[]>([])
+  const [users, setUsers] = useState<User[]>([])
+  const [reload, setReload] = useState(0)
+  const [syncReload, setSyncReload] = useState(0)
+  const fetchedAt = useRef(0)
+  // Set when a read finds the dialer unconfigured, so the next good read refreshes the chip.
+  const chipUnconfigured = useRef(false)
+
+  // Adjusting state during render, not in an effect, when the filters change.
+  const [shownFor, setShownFor] = useState(query)
+  if (shownFor !== query) {
+    setShownFor(query)
+    setServerIssue(null)
+    setState(reloading)
+  }
+
+  function update(next: Record<string, string | null>, keepPage = false) {
+    const merged = new URLSearchParams(query)
+    for (const [key, value] of Object.entries(next)) {
+      if (value) merged.set(key, value)
+      else merged.delete(key)
+    }
+    if (!keepPage) merged.delete('page')
+    router.replace(`${pathname}?${merged}`, { scroll: false })
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    waitForMocking()
+      .then(() =>
+        withSession((token) => Promise.all([listUsers(token), superAdmin ? listTeams(token) : null]))
+      )
+      .then(([userList, teamList]) => {
+        if (cancelled) return
+        setUsers([...userList.items].sort((a, b) => a.name.localeCompare(b.name)))
+        if (teamList) setTeams([...teamList.items].sort((a, b) => a.name.localeCompare(b.name)))
+      })
+      // Without the lists the filters offer "All" only, and the page still works.
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [superAdmin])
+
+  useEffect(() => {
+    // The client already knows the API would refuse this range: no round trip.
+    if (rangeIssue) return
+    const controller = new AbortController()
+    waitForMocking()
+      .then(() => withSession((token) => load(filters, token, controller.signal)))
+      .then((loaded) => {
+        fetchedAt.current = Date.now()
+        setState({ status: 'ready', loaded })
+        if (chipUnconfigured.current) {
+          chipUnconfigured.current = false
+          setSyncReload((n) => n + 1)
+        }
+      })
+      .catch((err) => {
+        // A newer request replaced this one: its answer must not land.
+        if (controller.signal.aborted) return
+        const problem = problemOf(err)
+        if (problem.kind === 'invalid') {
+          setServerIssue(problem.message)
+          setState((current) =>
+            current.status === 'loading' && current.previous
+              ? { status: 'ready', loaded: current.previous }
+              : current.status === 'loading'
+                ? { status: 'failed', problem }
+                : current
+          )
+          return
+        }
+        setState({ status: 'failed', problem })
+        // The figures and the chip read the same switch: say it once, in both places.
+        if (problem.kind === 'unconfigured') {
+          chipUnconfigured.current = true
+          setSync({ status: 'unconfigured' })
+        }
+      })
+    return () => controller.abort()
+  }, [filters, rangeIssue, reload])
+
+  useEffect(() => {
+    if (rangeIssue) return
+    const controller = new AbortController()
+    waitForMocking()
+      .then(() => withSession((token) => fetchSyncRuns(range, token, controller.signal)))
+      .then((status) => setSync({ status: 'ready', sync: status }))
+      .catch((err) => {
+        if (controller.signal.aborted) return
+        setSync(problemOf(err).kind === 'unconfigured' ? { status: 'unconfigured' } : { status: 'error' })
+      })
+    return () => controller.abort()
+  }, [range, rangeIssue, syncReload])
+
+  // No polling: coming back to the tab reloads only figures that have gone stale.
+  useEffect(() => {
+    const onFocus = () => {
+      if (fetchedAt.current && Date.now() - fetchedAt.current > STALE_AFTER_MS) {
+        setState(reloading)
+        setReload((n) => n + 1)
+        setSyncReload((n) => n + 1)
+      }
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
+
+  const shown =
+    state.status === 'ready' ? state.loaded : state.status === 'loading' ? state.previous : null
+  // A Team Admin's list is already their own team; a Super Admin narrows it with Team.
+  const agents = users.filter(
+    (person) =>
+      (person.roles.includes('fronter') || person.roles.includes('closer')) &&
+      (!filters.teamId || person.team_id === filters.teamId)
+  )
+  const lastSynced = sync.status === 'ready' ? sync.sync.last_synced_at : null
+  const paging = (total: number) => ({
+    total,
+    limit: PAGE_SIZE,
+    offset: filters.page * PAGE_SIZE,
+    onOffsetChange: (offset: number) => update({ page: String(Math.floor(offset / PAGE_SIZE)) }, true),
+  })
+  // Nothing is in flight while the range is refused, so nothing is dimmed for it.
+  const busy = state.status === 'loading' && !rangeIssue
+
+  return (
+    <PageShell
+      title="VICIdial stats"
+      actions={
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <SyncChip state={sync} />
+          {canSync && (
+            <div className="w-[130px]">
+              <Button
+                size="small"
+                onClick={() => {
+                  setQueuedNote(false)
+                  setSyncing(true)
+                  // Whether syncing is on can change on the server: ask again before offering it.
+                  setSyncReload((n) => n + 1)
+                }}
+                disabled={Boolean(rangeIssue) || sync.status === 'unconfigured'}
+              >
+                Sync now
+              </Button>
+            </div>
+          )}
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        <section className="space-y-4 rounded-xl border-hairline border-slate bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Segmented label="View" options={VIEWS} value={filters.view} onChange={(view) => update({ view })} />
+            <p className="text-sm leading-[150%] text-body-text">{periodLabel(range)}</p>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <DateRangePicker
+              // It keeps its own draft while typing, so a range from the URL (a link, Back) remounts it.
+              key={`${range.start}:${range.end}`}
+              range={range}
+              max={today}
+              onChange={(next) => update({ start: next.start, end: next.end })}
+            />
+            <Segmented
+              label="Group by"
+              options={GRANULARITIES}
+              value={filters.granularity}
+              onChange={(granularity) => update({ granularity })}
+            />
+            {filters.view === 'conversion' && (
+              <Segmented
+                label="Stage"
+                options={STAGES}
+                value={filters.stage}
+                onChange={(stage) => update({ stage })}
+              />
+            )}
+            {superAdmin && (
+              <div className="w-[200px]">
+                <Select
+                  label="Team"
+                  value={filters.teamId ?? ''}
+                  onChange={(event) => update({ team_id: event.target.value, agent_id: null })}
+                >
+                  <option value="">All teams</option>
+                  {teams.map((team) => (
+                    <option key={team.id} value={team.id}>
+                      {team.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
+            <div className="w-[220px]">
+              <Select
+                label="Agent"
+                value={filters.agentId ?? ''}
+                onChange={(event) => update({ agent_id: event.target.value })}
+              >
+                <option value="">All agents</option>
+                {agents.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            {superAdmin && (
+              <div className="pb-2">
+                <Checkbox
+                  label="Show unmapped dialer users"
+                  checked={filters.includeUnmapped}
+                  onChange={(event) => update({ unmapped: event.target.checked ? '1' : null })}
+                />
+              </div>
+            )}
+          </div>
+          {(rangeIssue || serverIssue) && (
+            <p role="alert" className="text-sm leading-[150%] text-status-red">
+              {rangeIssue ?? serverIssue}
+            </p>
+          )}
+        </section>
+
+        {queuedNote && (
+          <Notice tone="info" title="Sync queued.">
+            The figures here update once it finishes.
+          </Notice>
+        )}
+
+        {state.status === 'failed' && <ProblemNotice problem={state.problem} lastSynced={lastSynced} />}
+
+        {state.status === 'loading' && !shown && !rangeIssue && (
+          <p className="rounded-xl border-hairline border-slate bg-white px-4 py-10 text-center text-sm text-slate">
+            Loading VICIdial stats…
+          </p>
+        )}
+
+        {shown && !shown.report.meta.data_complete && (
+          <Notice tone="warning" title="Data may be incomplete for part of this range.">
+            {lastSynced
+              ? `Last successful sync: ${formatInstant(lastSynced)}.`
+              : 'Some days have not been synced from the dialer yet.'}
+          </Notice>
+        )}
+
+        {shown?.view === 'dispositions' && (
+          <DispositionsView report={shown.report} paging={paging(shown.report.total)} busy={busy} />
+        )}
+        {shown?.view === 'closers' && (
+          <ClosersView report={shown.report} paging={paging(shown.report.total)} busy={busy} />
+        )}
+        {shown?.view === 'conversion' && <ConversionView report={shown.report} busy={busy} />}
+      </div>
+
+      {syncing && (
+        <SyncDialog
+          range={range}
+          syncEnabled={sync.status !== 'ready' || sync.sync.sync_enabled}
+          onClose={() => setSyncing(false)}
+          onQueued={() => {
+            setSyncing(false)
+            setQueuedNote(true)
+            setSyncReload((n) => n + 1)
+          }}
+        />
+      )}
+    </PageShell>
+  )
+}
+
+/** Each failure said its own way, with no figures behind it. */
+function ProblemNotice({ problem, lastSynced }: { problem: StatsProblem; lastSynced: string | null }) {
+  switch (problem.kind) {
+    case 'forbidden':
+      return (
+        <Notice tone="error" title="You don't have access to VICIdial stats.">
+          Ask a Super Admin if you need it.
+        </Notice>
+      )
+    case 'unconfigured':
+      return (
+        <Notice tone="info" title="VICIdial statistics are not configured yet.">
+          Ask a Super Admin to connect the dialer.
+        </Notice>
+      )
+    case 'sync_failed':
+      return (
+        <Notice tone="error" title="These figures could not be brought over from the dialer.">
+          {problem.message}
+          {lastSynced ? ` Last successful sync: ${formatInstant(lastSynced)}.` : ''}
+        </Notice>
+      )
+    case 'session':
+      return <Notice tone="error" title="Your session has ended. Please sign in again." />
+    case 'invalid':
+      return <Notice tone="error" title="That range can't be shown.">{problem.message}</Notice>
+    default:
+      return <Notice tone="error" title="Could not load VICIdial stats. Try again in a moment." />
+  }
+}
