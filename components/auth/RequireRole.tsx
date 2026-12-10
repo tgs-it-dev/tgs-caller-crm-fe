@@ -8,6 +8,7 @@ import { Alert } from '@/components/ui/Alert'
 import { Button } from '@/components/ui/Button'
 import { FullPageLoader } from '@/components/ui/FullPageLoader'
 import { readToken, roleSatisfies, type Role } from '@/lib/auth'
+import { can, type Permission } from '@/lib/permissions'
 
 type GateStatus = 'checking' | 'authorized' | 'error'
 
@@ -17,8 +18,10 @@ function opens(roles: readonly Role[], role: Role, exact: boolean): boolean {
 
 function opensGate(
   held: readonly Role[],
-  gate: { role?: Role; anyOf?: readonly Role[]; exact: boolean },
+  gate: { role?: Role; anyOf?: readonly Role[]; exact: boolean; permission?: Permission },
 ): boolean {
+  // A permission names what the page needs, so it decides alone.
+  if (gate.permission) return can(held, gate.permission)
   if (gate.anyOf && gate.anyOf.length > 0) {
     return gate.anyOf.some((role) => opens(held, role, gate.exact))
   }
@@ -30,10 +33,11 @@ function useAuthorization(
   role?: Role,
   exact = false,
   anyOf?: readonly Role[],
+  permission?: Permission,
 ): { status: GateStatus; retry: () => void } {
   const router = useRouter()
   const { status: userStatus, user, refresh } = useCurrentUser()
-  const gate = { role, anyOf, exact }
+  const gate = { role, anyOf, exact, permission }
 
   useEffect(() => {
     if (!readToken()) {
@@ -54,7 +58,7 @@ function useAuthorization(
     if (userStatus === 'ready' && !opensGate(user.roles, gate)) {
       router.replace('/login')
     }
-  }, [router, role, exact, anyOf, user, userStatus])
+  }, [router, role, exact, anyOf, permission, user, userStatus])
 
   // No token (never signed in, or wiped after 401): redirect is in flight.
   if (!readToken()) return { status: 'checking', retry: refresh }
@@ -113,6 +117,25 @@ export function RequireRole({
   children: ReactNode
 }) {
   const { status, retry } = useAuthorization(role, exact, anyOf)
+  return (
+    <AuthGate status={status} onRetry={retry}>
+      {children}
+    </AuthGate>
+  )
+}
+
+/**
+ * Opens the page for whoever holds `permission` (`lib/permissions.ts`), and
+ * sends anyone else away exactly as `RequireRole` does.
+ */
+export function RequirePermission({
+  permission,
+  children,
+}: {
+  permission: Permission
+  children: ReactNode
+}) {
+  const { status, retry } = useAuthorization(undefined, false, undefined, permission)
   return (
     <AuthGate status={status} onRetry={retry}>
       {children}

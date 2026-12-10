@@ -1,5 +1,6 @@
 import { rest } from 'msw'
 import { deskLogin, deskLogout, deskRefresh, opsHandlers } from './ops'
+import { vicidialStatsHandlers } from './vicidialStats'
 import type { FieldError } from '../lib/apiError'
 import { roleSatisfies, type Role } from '../lib/auth'
 import type { CardEditRequestItem, FronterDetails } from '../lib/callbacks'
@@ -74,6 +75,8 @@ type MockUser = {
   must_change_password?: boolean
   /** The users upload that created them. */
   data_import_id?: string
+  /** Their user on the dialer, for VICIdial stats. */
+  vicidial_user_id?: string | null
 }
 
 const SEEDED_AT = new Date(Date.now() - 1000 * 60 * 60 * 24 * 30).toISOString()
@@ -182,18 +185,18 @@ function campaignNameTaken(name: string) {
 // The admin console reads and writes this same list, so a user added there can
 // sign in, and one deactivated there stops being able to.
 const MOCK_USERS: MockUser[] = [
-  { id: '1', username: 'fronter', email: 'fronter@tgs.com', password: 'password1', name: 'Fiona Fronter', roles: ['fronter'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_EAST },
+  { id: '1', username: 'fronter', email: 'fronter@tgs.com', password: 'password1', name: 'Fiona Fronter', roles: ['fronter'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_EAST, vicidial_user_id: '1001' },
   // Second fronter — proves /me/stats/today is scoped per logged-in user (FE-08 AC).
-  { id: '4', username: 'fronter2', email: 'fronter2@tgs.com', password: 'password1', name: 'Frank Fronter', roles: ['fronter'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_WEST },
-  { id: '2', username: 'closer', email: 'closer@tgs.com', password: 'password1', name: 'Carl Closer', roles: ['closer'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_WEST },
+  { id: '4', username: 'fronter2', email: 'fronter2@tgs.com', password: 'password1', name: 'Frank Fronter', roles: ['fronter'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_WEST, vicidial_user_id: '1002' },
+  { id: '2', username: 'closer', email: 'closer@tgs.com', password: 'password1', name: 'Carl Closer', roles: ['closer'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_WEST, vicidial_user_id: '1003' },
   { id: '3', username: 'admin', email: 'admin@tgs.com', password: 'password1', name: 'Ana Admin', roles: ['administrator'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_EAST },
   // Deactivated, so the list has something to show in that state from the start.
-  { id: '5', username: 'former', email: 'former@tgs.com', password: 'password1', name: 'Nadia Former', roles: ['closer'], active: false, created_at: SEEDED_AT, team_id: MOCK_TEAM_EAST },
+  { id: '5', username: 'former', email: 'former@tgs.com', password: 'password1', name: 'Nadia Former', roles: ['closer'], active: false, created_at: SEEDED_AT, team_id: MOCK_TEAM_EAST, vicidial_user_id: '1005' },
   // Multi-role, so the sidebar's desk switcher is reachable locally: a single-role
   // account hides it. Retention too, so a Team Admin's switcher offers that desk.
   { id: '6', username: 'everything', email: 'everything@tgs.com', password: 'password1', name: 'Mo Everything', roles: ['administrator', 'closer', 'fronter', 'retention'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_EAST },
   // Two desks and no admin — the switcher without a Team Admin entry.
-  { id: '7', username: 'both', email: 'both@tgs.com', password: 'password1', name: 'Bea Both', roles: ['fronter', 'closer'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_WEST },
+  { id: '7', username: 'both', email: 'both@tgs.com', password: 'password1', name: 'Bea Both', roles: ['fronter', 'closer'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_WEST, vicidial_user_id: '1006' },
   // Company-wide admin — no team pin; inherits every Team Admin surface.
   { id: '8', username: 'super', email: 'super@tgs.com', password: 'password1', name: 'Sam Super', roles: ['super_admin'], active: true, created_at: SEEDED_AT, team_id: null },
   // QA desk demos, matching the backend seed: QA covers every team, so none has
@@ -206,7 +209,7 @@ const MOCK_USERS: MockUser[] = [
   // Added with a password someone else chose, so signing in asks for a new one first.
   { id: '13', username: 'new.fronter', email: null, password: 'password1', name: 'Nia New', roles: ['fronter'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_EAST, must_change_password: true },
   // A closer who also works Retention: on East as a closer, every team on Retention.
-  { id: '14', username: 'closer.retention', email: null, password: 'password1', name: 'Rae Keeper', roles: ['closer', 'retention'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_EAST },
+  { id: '14', username: 'closer.retention', email: null, password: 'password1', name: 'Rae Keeper', roles: ['closer', 'retention'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_EAST, vicidial_user_id: '1004' },
 ]
 
 const KNOWN_ROLES: Role[] = [
@@ -370,6 +373,30 @@ function describeUser(body: {
   return null
 }
 
+/**
+ * Why the dialer link can't be set: only with `stats.vicidial.config` (a Super
+ * Admin), in the dialer's own ID format, and one account per dialer user.
+ */
+function mockDialerIdRefusal(actor: MockUser, value: string | null | undefined, selfId: string | null) {
+  if (value === undefined) return null
+  if (!actor.roles.includes('super_admin')) {
+    return { status: 403, body: authErrorBody("only a Super Admin can link a dialer user", 'auth.forbidden') }
+  }
+  if (value === null) return null
+  if (!/^[A-Za-z0-9_-]{1,20}$/.test(value)) {
+    return {
+      status: 422,
+      body: authErrorBody('invalid dialer user id', 'validation_error', [
+        { field: 'vicidial_user_id', in: 'body', message: 'Use up to 20 letters, numbers, dashes or underscores.' },
+      ]),
+    }
+  }
+  if (MOCK_USERS.some((other) => other.id !== selfId && other.vicidial_user_id === value)) {
+    return { status: 409, body: authErrorBody(`dialer user already linked: ${value}`, 'user.vicidial_user_id_taken') }
+  }
+  return null
+}
+
 /** The wire shape of a user — the mock list carries a password the API never returns. */
 function userBody(user: MockUser) {
   return {
@@ -383,6 +410,7 @@ function userBody(user: MockUser) {
     team_id: user.team_id,
     timezone: user.timezone ?? BUSINESS_TIMEZONE,
     must_change_password: Boolean(user.must_change_password),
+    vicidial_user_id: user.vicidial_user_id ?? null,
   }
 }
 
@@ -4168,6 +4196,7 @@ export const handlers = [
       password?: string
       roles?: Role[]
       team_id?: string | null
+      vicidial_user_id?: string | null
     }
 
     const invalid = describeUser(body)
@@ -4183,6 +4212,8 @@ export const handlers = [
         ctx.json(authErrorBody('only a Super Admin can give a user an email', 'auth.forbidden'))
       )
     }
+    const dialerRefused = mockDialerIdRefusal(actor, body.vicidial_user_id, null)
+    if (dialerRefused) return res(ctx.status(dialerRefused.status), ctx.json(dialerRefused.body))
 
     const knownTeamIds = new Set(MOCK_TEAMS.map((team) => team.id))
     const requestedTeam =
@@ -4255,6 +4286,7 @@ export const handlers = [
       team_id: teamId,
       // Whoever added them chose it, so they choose their own at first sign-in.
       must_change_password: Boolean(body.password),
+      vicidial_user_id: body.vicidial_user_id ?? null,
     }
     MOCK_USERS.push(created)
     if (!body.password) issueMockLink(created.id, 'invite')
@@ -4315,6 +4347,12 @@ export const handlers = [
       active?: boolean
       team_id?: string | null
       email?: string | null
+      vicidial_user_id?: string | null
+    }
+
+    if ('vicidial_user_id' in body) {
+      const dialerRefused = mockDialerIdRefusal(actor, body.vicidial_user_id, user.id)
+      if (dialerRefused) return res(ctx.status(dialerRefused.status), ctx.json(dialerRefused.body))
     }
 
     if (body.roles) {
@@ -4447,6 +4485,7 @@ export const handlers = [
     }
     if (body.active !== undefined) user.active = body.active
     if (typeof body.team_id === 'string') user.team_id = body.team_id
+    if ('vicidial_user_id' in body) user.vicidial_user_id = body.vicidial_user_id ?? null
 
     return res(ctx.status(200), ctx.json(userBody(user)))
   }),
@@ -6569,6 +6608,12 @@ export const handlers = [
     upload.undone_by_name = mockActor(authorization)!.name
     MOCK_UPLOAD_KEYS.delete(upload.id)
     return res(ctx.status(200), ctx.json(mockUploadItem(upload)))
+  }),
+  // VICIdial stats, over the same mock users and teams (mocks/vicidialStats.ts).
+  ...vicidialStatsHandlers({
+    actor: (authorization) => mockActor(authorization),
+    people: () => MOCK_USERS,
+    teams: () => MOCK_TEAMS,
   }),
   // The security desk, over the same mock users (mocks/ops.ts).
   ...opsHandlers(() =>
