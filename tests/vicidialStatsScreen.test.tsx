@@ -1,0 +1,223 @@
+import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { rest } from 'msw'
+import { setupServer } from 'msw/node'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { VicidialStatsScreen } from '@/components/admin/vicidial/VicidialStatsScreen'
+import { ACCESS_TOKEN_KEY, type Role } from '@/lib/auth'
+import type { DispositionsReport, StatsMeta, SyncStatus } from '@/lib/vicidialStats'
+
+// The page under the real screen code, the API answered by MSW. Next's router
+// and the signed-in user are the only stand-ins.
+
+const nav = vi.hoisted(() => ({
+  params: new URLSearchParams('start=2026-11-16&end=2026-11-18'),
+  replace: (_to: string) => {},
+}))
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => nav.params,
+  useRouter: () => ({ replace: (to: string) => nav.replace(to) }),
+  usePathname: () => '/admin/vicidial-stats',
+}))
+
+const signedIn = vi.hoisted(() => ({ roles: ['super_admin'] as Role[] }))
+vi.mock('@/components/auth/CurrentUserProvider', () => ({
+  useCurrentUser: () => ({ status: 'ready', user: { id: '8', name: 'Sam', roles: signedIn.roles } }),
+}))
+
+const STATS = '/admin/vicidial/stats'
+
+const META: StatsMeta = {
+  start: '2026-11-16',
+  end: '2026-11-18',
+  granularity: 'day',
+  stat_date_basis: 'dialer_server_tz',
+  source: 'vicidial_api',
+  data_complete: true,
+  last_synced_at: '2026-12-10T13:31:02Z',
+}
+
+const SYNC: SyncStatus = {
+  sync_enabled: true,
+  last_synced_at: '2026-12-10T13:31:02Z',
+  failed_runs_24h: 0,
+  days: [],
+  runs: [],
+  total: 0,
+  limit: 20,
+  offset: 0,
+}
+
+const agent = (id: string, name: string | null) => ({
+  vicidial_user_id: id,
+  user_id: name ? `u-${id}` : null,
+  name,
+  team_id: name ? 't-east' : null,
+  team_name: name ? 'East Coast' : null,
+  active: name ? true : null,
+})
+
+const NINE = ['XFER', 'NA', 'N', 'NI', 'DROP', 'CALLBK', 'RAXFER', 'B', 'AA']
+
+const REPORT: DispositionsReport = {
+  meta: META,
+  sale_statuses: ['SALE', 'PSALE'],
+  statuses: NINE.map((status, index) => ({ status, call_count: 90 - index })),
+  items: [
+    {
+      bucket_start: '2026-11-17',
+      bucket_end: '2026-11-17',
+      agent: agent('1001', 'Fiona Fronter'),
+      calls: 10,
+      statuses: { XFER: 7, AA: 3 },
+      sales: 0,
+      // Not sales over calls on purpose: the page must show the API's figure.
+      conversion_rate: 0.4,
+      data_complete: true,
+    },
+    {
+      bucket_start: '2026-11-17',
+      bucket_end: '2026-11-17',
+      agent: agent('1009', null),
+      calls: 0,
+      statuses: {},
+      sales: 0,
+      conversion_rate: null,
+      data_complete: true,
+    },
+  ],
+  total: 2,
+  limit: 50,
+  offset: 0,
+}
+
+const json = (status: number, body: Record<string, unknown>) =>
+  rest.get(`${STATS}/dispositions`, (_req, res, ctx) => res(ctx.status(status), ctx.json(body)))
+
+const server = setupServer(
+  rest.get('/auth/users', (_req, res, ctx) => res(ctx.json({ items: [], total: 0 }))),
+  rest.get('/teams', (_req, res, ctx) => res(ctx.json({ items: [], total: 0 }))),
+  rest.get(`${STATS}/sync-runs`, (_req, res, ctx) => res(ctx.json(SYNC))),
+  json(200, REPORT)
+)
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
+afterAll(() => server.close())
+beforeEach(() => {
+  window.localStorage.setItem(ACCESS_TOKEN_KEY, 'token')
+  nav.params = new URLSearchParams('start=2026-11-16&end=2026-11-18')
+  signedIn.roles = ['super_admin']
+})
+afterEach(() => {
+  cleanup()
+  server.resetHandlers()
+})
+
+describe('the VICIdial stats page', () => {
+  it('draws the API figures as sent, n/a for a null rate, and folds statuses past eight', async () => {
+    render(<VicidialStatsScreen />)
+    const table = await screen.findByRole('table', { name: "Each agent's calls by dialer status" })
+    const fiona = within(table).getByText('Fiona Fronter').closest('tr') as HTMLElement
+    // 0.4 from the API, though 0 sales of 10 calls would be 0%.
+    expect(within(fiona).getByText('40.0%')).toBeTruthy()
+    const unmapped = within(table).getByText('Dialer user 1009').closest('tr') as HTMLElement
+    expect(within(unmapped).getByText('(no calls to divide by)').parentElement?.textContent).toBe('n/a (no calls to divide by)')
+    expect(within(unmapped).getByText('Unmapped')).toBeTruthy()
+
+    // Eight status columns and Other; the ninth opens in place.
+    const other = within(table).getByRole('button', { name: /Other \(1\)/ })
+    expect(other.getAttribute('aria-expanded')).toBe('false')
+    expect(within(table).queryByRole('columnheader', { name: 'AA' })).toBeNull()
+    expect(within(fiona).getAllByText('3').length).toBeGreaterThan(0)
+    act(() => other.click())
+    expect(within(table).getByRole('columnheader', { name: 'AA' })).toBeTruthy()
+    // A standard code says what it means on hover.
+    expect(within(table).getByText('XFER').closest('abbr')?.getAttribute('title')).toBe('Call transferred')
+  })
+
+  it('offers Sync now to a Super Admin only', async () => {
+    const { unmount } = render(<VicidialStatsScreen />)
+    expect(await screen.findByRole('button', { name: 'Sync now' })).toBeTruthy()
+    unmount()
+    signedIn.roles = ['administrator']
+    render(<VicidialStatsScreen />)
+    await screen.findByRole('table')
+    expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull()
+  })
+
+  it("reads a Team Admin's link without a team or the unmapped switch", async () => {
+    let sent = ''
+    server.use(
+      rest.get(`${STATS}/dispositions`, (req, res, ctx) => {
+        sent = req.url.search
+        return res(ctx.json(REPORT))
+      })
+    )
+    signedIn.roles = ['administrator']
+    nav.params = new URLSearchParams('start=2026-11-16&end=2026-11-18&team_id=t-west&unmapped=1')
+    render(<VicidialStatsScreen />)
+    await screen.findByRole('table')
+    expect(sent).not.toContain('team_id')
+    expect(sent).not.toContain('include_unmapped')
+  })
+
+  it('says each failure its own way, with no figures behind it', async () => {
+    const cases: [number, string, RegExp][] = [
+      [403, 'auth.forbidden', /don't have access/],
+      [503, 'stats.vicidial.unconfigured', /not configured yet/],
+      [502, 'stats.vicidial.sync_failed', /could not be brought over/],
+    ]
+    for (const [status, code, says] of cases) {
+      server.use(json(status, { detail: 'The sync for 2026-11-17 failed.', code }))
+      const { unmount } = render(<VicidialStatsScreen />)
+      const alert = await screen.findByText(says)
+      expect(alert.closest('[role="alert"], [role="status"]'), code).toBeTruthy()
+      expect(screen.queryByRole('table'), code).toBeNull()
+      unmount()
+    }
+  })
+
+  it('warns about a partial range, and tells an empty one apart', async () => {
+    server.use(json(200, { ...REPORT, meta: { ...META, data_complete: false } }))
+    const { unmount } = render(<VicidialStatsScreen />)
+    expect((await screen.findByText(/may be incomplete/)).closest('[role="alert"]')).toBeTruthy()
+    unmount()
+
+    server.use(json(200, { ...REPORT, statuses: [], items: [], total: 0 }))
+    render(<VicidialStatsScreen />)
+    expect(await screen.findByText('No calls in this range.')).toBeTruthy()
+    expect(screen.queryByText(/not configured/)).toBeNull()
+  })
+
+  it('keeps the last view on screen while the next one loads', async () => {
+    const { rerender } = render(<VicidialStatsScreen />)
+    await screen.findByText('Fiona Fronter')
+    let answer: () => void = () => {}
+    server.use(
+      rest.get(`${STATS}/dispositions`, async (_req, res, ctx) => {
+        await new Promise<void>((resolve) => {
+          answer = resolve
+        })
+        return res(ctx.json(REPORT))
+      })
+    )
+    nav.params = new URLSearchParams('start=2026-11-16&end=2026-11-18&granularity=week')
+    rerender(<VicidialStatsScreen />)
+    expect(screen.getByText('Fiona Fronter')).toBeTruthy()
+    expect(screen.getByText('Fiona Fronter').closest('[aria-busy="true"]')).toBeTruthy()
+    await act(async () => answer())
+  })
+
+  it('refuses a range the API would refuse without asking it', async () => {
+    let asked = false
+    server.use(
+      rest.get(`${STATS}/dispositions`, (_req, res, ctx) => {
+        asked = true
+        return res(ctx.json(REPORT))
+      })
+    )
+    nav.params = new URLSearchParams('start=2026-11-30&end=2026-11-01')
+    render(<VicidialStatsScreen />)
+    expect((await screen.findByText(/start date is after the end date/)).getAttribute('role')).toBe('alert')
+    expect(asked).toBe(false)
+  })
+})

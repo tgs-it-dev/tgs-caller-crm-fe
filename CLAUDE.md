@@ -129,8 +129,9 @@ Frontend pieces:
   own `isActive(pathname)`. A new page goes under its role's segment and into
   that role's list.
 - **A Super Admin's list is `SUPER_ADMIN_NAV`**: Users, Teams, Campaigns,
-  Reports, Policy lookup, Team stats, Agent stats, Retention, Card edit requests, QA and
-  QA stats. A Team Admin's has Agent stats too. Reports is there because its drill-down is how they
+  Reports, Policy lookup, Team stats, Agent stats, VICIdial stats (when on), Retention,
+  Card edit requests, QA and QA stats. A Team Admin's has Agent stats and VICIdial
+  stats too. Reports is there because its drill-down is how they
   reach a lead's full view. Exceptions stays out: without the dialer it is empty.
 - **QA desks.** A QA Manager works from `/admin` with QA, QA stats and Users. A
   QA Agent works from `/qa` with QA and QA stats (`qaDeskRole()`).
@@ -547,6 +548,61 @@ in `components/stats/`.
   for a fronter and sales for a closer, blank for none, set from the table or the
   agent's view. Each period's figures carry its own target. Agents see their
   progress and never edit it.
+
+## VICIdial stats
+
+`/admin/vicidial-stats` shows the dialer's own figures, which the backend syncs
+from VICIdial every 15 minutes into its own tables (`/admin/vicidial/stats/*`).
+Nothing here calls the dialer, and no rate is worked out in the browser: every
+count and rate is the API's. `lib/vicidialStats.ts` holds the calls and, until
+the backend's schemas land in `lib/generated/schema.d.ts`, the agreed shapes;
+then they become `components['schemas'][...]`.
+
+- **Off until the build turns it on.** `NEXT_PUBLIC_VICIDIAL_STATS=on` shows the
+  nav item, the route and the Users form's Dialer user ID; otherwise the page
+  sends people back to `/admin`, and the field stays hidden, since an API without
+  it would drop the value without a word.
+- **Permissions, not roles.** `lib/permissions.ts` mirrors the backend's map:
+  `stats.vicidial.view` (Team Admin and Super Admin), `stats.vicidial.sync` and
+  `stats.vicidial.config` (Super Admin). The page sits behind `RequirePermission`,
+  the sidebar item carries `permission`, Sync now needs `sync`, and the Users
+  form's "Dialer user ID" needs `config`. A role that gains one later is a line in
+  each map. The API still decides: the bundle is public.
+- **Three views,** Agent dispositions, Closer performance and Conversion, with the
+  range, Day, Week or Month (opening on Month: one row per agent for the range),
+  Team (Super Admin) and Agent, all in the URL
+  (`view`, `start`, `end`, `granularity`, `stage`, `team_id`, `agent_id`, `page`,
+  `unmapped`). Values that don't check out fall back to defaults, and a Team
+  Admin's link is read without `team_id` and `unmapped`, which are a Super Admin's. Dates are the
+  dialer's (Eastern), so today is `dialerToday()`, whatever the viewer's zone.
+- **Dispositions** show Calls and Conversion first, so the rate never scrolls
+  away, then the eight statuses with the most calls, in the API's order (which
+  counts the whole result, so paging never moves a column), then Other, which
+  opens the rest in place. VICIdial's own codes (`B`, `NA`, `NI`...) say what they
+  mean on hover; a dialer's custom codes show as they are.
+- **Each state is its own:** 403 says no access, 503 "not configured yet, ask a
+  Super Admin", 502 names the failed days with figures hidden, an incomplete
+  range gets a banner with the last sync, an empty one "No calls in this range",
+  and a bad range is said on the filter bar before any request. A null rate reads
+  `n/a`, never 0%.
+- **Rows** carry Inactive, Unmapped (a dialer user linked to nobody, shown to a
+  Super Admin with "Show unmapped") and, in the Day view, Partial badges; a
+  partial week or month is said once, in the banner. Calls no agent took show
+  there as "No agent".
+- **Sync now** confirms the range in a dialog, sends one `POST`, never retries,
+  and refreshes the sync chip. The chip shows the last sync in the viewer's zone,
+  failed runs in 24 hours, and "Sync off".
+- **No polling.** Coming back to the tab reloads only figures older than 15
+  minutes; a newer request aborts an older one.
+- **Mocks** are `mocks/vicidialStats.ts`, over the mock users (dialer IDs 1001 to
+  1006) and teams: Sundays have no calls, the 4th, 13th, 22nd and 31st are
+  partial, the 3rd of last month failed (pick a range over it for the 502), and
+  dialer user 1009 is unmapped. `localStorage.mock_vicidial` set to
+  `unconfigured` or `sync_off` shows those states.
+- **Tests:** `npm test` runs Vitest (`tests/`): the permission map, the filters
+  and query, the status folding, and the screen against MSW's Node server. On
+  Windows, run it from a path with a capital drive letter (`D:\...`): from a
+  lower-case `d:\` Vitest loads itself twice and every file fails to start.
 
 ## Exceptions and interaction detail
 

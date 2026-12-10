@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { AuthError, isQaManager, isSuperAdmin, isTeamAdmin, type Role } from '@/lib/auth'
 import { newPasswordProblem } from '@/lib/passwords'
+import { can } from '@/lib/permissions'
 import { withSession } from '@/lib/session'
 import type { Team } from '@/lib/teams'
 import { listAvailableClosers } from '@/lib/transfers'
@@ -23,6 +24,7 @@ import {
   type User,
   type UserPatch,
 } from '@/lib/users'
+import { DIALER_CODE, VICIDIAL_STATS_ENABLED } from '@/lib/vicidialStats'
 
 /** Copy for the codes whose own wording is written for an API, not a person. */
 const FIELD_COPY: Record<string, string> = {
@@ -120,6 +122,8 @@ export function UserFormDialog({
   const [name, setName] = useState(user?.name ?? '')
   const [username, setUsername] = useState(user?.username ?? '')
   const [email, setEmail] = useState(user?.email ?? '')
+  const startingDialerId = user?.vicidial_user_id ?? ''
+  const [dialerId, setDialerId] = useState(startingDialerId)
   // Keep the full set so an edit cannot strip roles the actor is not allowed
   // to grant (those checkboxes are simply not offered). QA Manager create
   // defaults to qa_agent — that is the only role they may grant.
@@ -144,6 +148,9 @@ export function UserFormDialog({
   // Whoever holds the email can reset the password, so only the Super Admin,
   // who resets passwords, gives or changes one. Everyone else adds by username.
   const showEmailField = canPickTeam
+  // Links the account to its figures in VICIdial stats; whoever may configure those sets it.
+  // Behind the same flag as the page: until the API stores it, a save would drop it unsaid.
+  const showDialerField = VICIDIAL_STATS_ENABLED && can(actorRoles, 'stats.vicidial.config')
   const strands =
     Boolean(user?.active && user.roles.includes('closer')) &&
     (!active || !roles.includes('closer') || (showTeamField && Boolean(teamId) && teamId !== startingTeam))
@@ -188,6 +195,9 @@ export function UserFormDialog({
     if (showEmailField && email.trim() && !EMAIL_PATTERN.test(email.trim())) {
       found.email = 'Enter a valid email address.'
     }
+    if (showDialerField && dialerId.trim() && !DIALER_CODE.test(dialerId.trim())) {
+      found.vicidial_user_id = 'Use up to 20 letters, numbers, dashes or underscores.'
+    }
     // Super Admin must name the team on create; Team Admin may omit it.
     if (mustPickTeam && !teamId) found.team_id = 'Choose a team.'
     // Retention on its own has no team, so only a Super Admin leaves an account with just that.
@@ -206,6 +216,10 @@ export function UserFormDialog({
   function showFailure(err: unknown) {
     if (!(err instanceof AuthError)) {
       setBanner('Something went wrong. Please try again.')
+      return
+    }
+    if (err.code === 'user.vicidial_user_id_taken') {
+      setProblems({ vicidial_user_id: 'Another account already uses that dialer user ID.' })
       return
     }
     const named = err.fields.filter((field) => field.field)
@@ -242,6 +256,9 @@ export function UserFormDialog({
         if (showEmailField && email.trim() !== (user.email ?? '')) {
           patch.email = email.trim() || null
         }
+        if (showDialerField && dialerId.trim() !== startingDialerId) {
+          patch.vicidial_user_id = dialerId.trim() || null
+        }
         if (strands && !strandWarning) {
           const waiting = await waitingFor(user)
           if (waiting > 0) {
@@ -266,6 +283,7 @@ export function UserFormDialog({
             {
               username: username.trim(),
               ...(email.trim() ? { email: email.trim() } : {}),
+              ...(showDialerField && dialerId.trim() ? { vicidial_user_id: dialerId.trim() } : {}),
               name,
               roles,
               password,
@@ -401,6 +419,21 @@ export function UserFormDialog({
                 (user
                   ? 'Forgot password sends a link here. Clear it to remove it.'
                   : 'Lets them reset a forgotten password themselves.')
+              }
+            />
+          )}
+
+          {showDialerField && (
+            <Input
+              label="Dialer user ID (optional)"
+              value={dialerId}
+              onChange={(event) => setDialerId(event.target.value)}
+              autoCapitalize="none"
+              spellCheck={false}
+              error={Boolean(problems.vicidial_user_id)}
+              helperText={
+                problems.vicidial_user_id ??
+                'Their user on VICIdial, such as 1001. Links their dialer figures to this account.'
               }
             />
           )}

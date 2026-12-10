@@ -23,6 +23,7 @@ import {
   LogOut,
   Menu,
   Phone,
+  PhoneCall,
   PhoneIncoming,
   Settings,
   Shield,
@@ -41,7 +42,9 @@ import {
   type Role,
 } from '@/lib/auth'
 import { closerWorkspaceHref } from '@/lib/closer'
+import { can, type Permission } from '@/lib/permissions'
 import { roleLabel } from '@/lib/users'
+import { VICIDIAL_STATS_ENABLED } from '@/lib/vicidialStats'
 import { OutlineIcon } from '../icons/OutlineIcon'
 
 /** Nav Lucide icons — size via className so flex can't fight an inline lock. */
@@ -65,6 +68,10 @@ function StatsIcon() {
 
 function AgentStatsIcon() {
   return <ChartColumn {...NAV_ICON} />
+}
+
+function DialerStatsIcon() {
+  return <PhoneCall {...NAV_ICON} />
 }
 
 function PolicyIcon() {
@@ -196,7 +203,22 @@ type NavItem = {
   label: string
   icon: ComponentType
   isActive: (pathname: string) => boolean
+  /** Shown only to someone holding it (`lib/permissions.ts`), never by role name. */
+  permission?: Permission
 }
+
+/** The dialer's own figures; off until the build turns them on. */
+const VICIDIAL_STATS_ITEMS: NavItem[] = VICIDIAL_STATS_ENABLED
+  ? [
+      {
+        href: '/admin/vicidial-stats',
+        label: 'VICIdial stats',
+        icon: DialerStatsIcon,
+        isActive: (p) => p.startsWith('/admin/vicidial-stats'),
+        permission: 'stats.vicidial.view',
+      },
+    ]
+  : []
 
 const BASE_PATH: Record<Role, string> = {
   fronter: '/fronter',
@@ -219,7 +241,10 @@ const DESK_ICON: Record<Role, ComponentType> = {
   super_admin: AdminDeskIcon,
 }
 
-/** Team Admin desk: Dashboard, Reports, Agent stats, Policy lookup, Card edit requests, Users. */
+/**
+ * Team Admin desk: Dashboard, Reports, Agent stats, VICIdial stats (when on), Policy lookup,
+ * Card edit requests, Users.
+ */
 const TEAM_ADMIN_NAV: NavItem[] = [
   { href: '/admin', label: 'Dashboard', icon: DashboardIcon, isActive: (p) => p === '/admin' },
   {
@@ -234,6 +259,7 @@ const TEAM_ADMIN_NAV: NavItem[] = [
     icon: AgentStatsIcon,
     isActive: (p) => p.startsWith('/admin/agent-stats'),
   },
+  ...VICIDIAL_STATS_ITEMS,
   {
     href: '/admin/policies',
     label: 'Policy lookup',
@@ -286,7 +312,7 @@ const ADMIN_QA_NAV_ITEMS: NavItem[] = [
 ]
 
 /**
- * Super Admin modules: Users, Teams, Campaigns, Reports, Team stats, Agent stats,
+ * Super Admin modules: Users, Teams, Campaigns, Reports, Team stats, Agent stats, VICIdial stats (when on),
  * Retention, Card edit requests, Data upload, Screenshots, QA and QA stats.
  * Reports is how they reach a lead's full view, through its drill-down.
  */
@@ -333,6 +359,7 @@ const SUPER_ADMIN_NAV: NavItem[] = [
     icon: AgentStatsIcon,
     isActive: (p) => p.startsWith('/admin/agent-stats'),
   },
+  ...VICIDIAL_STATS_ITEMS,
   {
     href: '/admin/retention',
     label: 'Retention',
@@ -552,7 +579,7 @@ function SidebarInner() {
 
   // Team Admin / Super Admin / QA Manager share /admin with different modules;
   // QA Agents work from /qa, and Retention from /retention.
-  const navItems =
+  const deskItems =
     role === 'administrator' || role === 'super_admin' || role === 'qa_manager'
       ? adminNavFor(role)
       : role === 'qa_agent'
@@ -560,6 +587,10 @@ function SidebarInner() {
         : role === 'retention'
           ? retentionDeskNav()
           : deskNav(role, activeCallHref)
+  // An item that asks for a permission waits for the user's roles, then needs it.
+  const navItems = deskItems.filter(
+    (item) => !item.permission || (userReady && can(user.roles, item.permission))
+  )
 
   // Somebody may hold more than one role, and the nav only ever shows the desk
   // they are on — so without a way across, the others are unreachable. One role
