@@ -111,8 +111,8 @@ export type SyncStatus = Omit<Paged<SyncRun>, 'items'> & {
 
 export type SyncQueued = { job_id: string; start: string; end: string }
 
-/** Hidden, route and all, until the build turns it on (see CLAUDE.md). */
-export const VICIDIAL_STATS_ENABLED = process.env.NEXT_PUBLIC_VICIDIAL_STATS === 'on'
+/** On unless the build turns it off with "off" (see CLAUDE.md). */
+export const VICIDIAL_STATS_ENABLED = process.env.NEXT_PUBLIC_VICIDIAL_STATS !== 'off'
 
 export const PAGE_SIZE = 50
 export const MAX_RANGE_DAYS = 366

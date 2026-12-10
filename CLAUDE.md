@@ -560,10 +560,9 @@ count and rate is the API's. `lib/vicidialStats.ts` holds the calls and, until
 the backend's schemas land in `lib/generated/schema.d.ts`, the agreed shapes;
 then they become `components['schemas'][...]`.
 
-- **Off until the build turns it on.** `NEXT_PUBLIC_VICIDIAL_STATS=on` shows the
-  nav item, the route and the Users form's Dialer user ID; otherwise the page
-  sends people back to `/admin`, and the field stays hidden, since an API without
-  it would drop the value without a word.
+- **On unless the build turns it off.** `NEXT_PUBLIC_VICIDIAL_STATS=off` hides
+  the nav item, the route and the Users form's Dialer user ID; the page then
+  sends people back to `/admin`. Any other value, or none, shows them.
 - **Permissions, not roles.** `lib/permissions.ts` mirrors the backend's map:
   `stats.vicidial.view` (Team Admin and Super Admin), `stats.vicidial.sync` and
   `stats.vicidial.config` (Super Admin). The page sits behind `RequirePermission`,
