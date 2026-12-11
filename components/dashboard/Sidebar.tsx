@@ -8,6 +8,7 @@ import MuiMenu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import {
   Bell,
+  Cable,
   Camera,
   ChartColumn,
   ChartLine,
@@ -72,6 +73,10 @@ function AgentStatsIcon() {
 
 function DialerStatsIcon() {
   return <PhoneCall {...NAV_ICON} />
+}
+
+function DialersIcon() {
+  return <Cable {...NAV_ICON} />
 }
 
 function PolicyIcon() {
@@ -220,6 +225,19 @@ const VICIDIAL_STATS_ITEMS: NavItem[] = VICIDIAL_STATS_ENABLED
     ]
   : []
 
+/** The dialers those figures come from, on with them. */
+const DIALERS_ITEMS: NavItem[] = VICIDIAL_STATS_ENABLED
+  ? [
+      {
+        href: '/admin/dialers',
+        label: 'Dialers',
+        icon: DialersIcon,
+        isActive: (p) => p.startsWith('/admin/dialers'),
+        permission: 'stats.vicidial.config',
+      },
+    ]
+  : []
+
 const BASE_PATH: Record<Role, string> = {
   fronter: '/fronter',
   closer: '/closer',
@@ -360,6 +378,7 @@ const SUPER_ADMIN_NAV: NavItem[] = [
     isActive: (p) => p.startsWith('/admin/agent-stats'),
   },
   ...VICIDIAL_STATS_ITEMS,
+  ...DIALERS_ITEMS,
   {
     href: '/admin/retention',
     label: 'Retention',

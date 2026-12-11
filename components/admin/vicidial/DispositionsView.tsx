@@ -42,6 +42,8 @@ export function DispositionsView({
   // Memoised on the list itself, so the columns below are rebuilt only when it changes.
   const { shown, folded } = useMemo(() => statusColumns(report.statuses), [report.statuses])
 
+  const showDialer = report.meta.dialers.length > 1
+
   const columns = useMemo<DataColumn<DispositionRow>[]>(() => {
     const other: DataColumn<DispositionRow>[] =
       folded.length === 0
@@ -79,7 +81,13 @@ export function DispositionsView({
       {
         id: 'agent',
         header: 'Agent',
-        render: (row) => <AgentCell agent={row.agent} partial={daily && !row.data_complete} />,
+        render: (row) => (
+          <AgentCell
+            agent={row.agent}
+            partial={daily && !row.data_complete}
+            dialer={showDialer ? row.agent.dialer_name : null}
+          />
+        ),
       },
       {
         id: 'period',
@@ -100,7 +108,7 @@ export function DispositionsView({
       ),
       ...other,
     ]
-  }, [expanded, folded, granularity, shown])
+  }, [expanded, folded, granularity, showDialer, shown])
 
   return (
     <div aria-busy={busy} className={busy ? 'opacity-60' : undefined}>
@@ -115,7 +123,7 @@ export function DispositionsView({
         }
         rows={report.items}
         columns={columns}
-        getRowId={(row) => `${row.bucket_start}:${row.agent.vicidial_user_id}`}
+        getRowId={(row) => `${row.bucket_start}:${row.agent.dialer_id}:${row.agent.vicidial_user_id}`}
         emptyMessage="No calls in this range."
         paging={paging}
         minWidth="max-content"

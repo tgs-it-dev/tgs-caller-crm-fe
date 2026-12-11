@@ -1,5 +1,6 @@
 import { rest } from 'msw'
 import type { Role } from '../lib/auth'
+import { EAST, MOCK_DIALERS, SOUTH, mockLink, type MockDialerPerson } from './dialers'
 import {
   MAX_RANGE_DAYS,
   dialerToday,
@@ -19,24 +20,20 @@ import {
 // took, more than eight statuses and a closer on another team's in-group.
 // Status codes are the test dialer's own. No customer data.
 //
+// The dialers are mocks/dialers.ts's: East and West bring calls in, and South has
+// been out of reach for hours, so it is always the one that is behind.
+//
 // Two states need a switch, kept in this browser's localStorage under
 // `mock_vicidial`: "unconfigured" (every route 503) and "sync_off" (sync
 // disabled, so Sync now answers 409). Sync now runs for real time here: a day
-// every second or so, at most 20 seconds in all.
+// every second or so, at most 20 seconds in all, and a little longer on West.
 
 type Actor = { id: string; roles: Role[]; team_id: string | null }
-type Person = {
-  id: string
-  name: string
-  team_id: string | null
-  active: boolean
-  vicidial_user_id?: string | null
-}
 type Team = { id: string; name: string }
 
 export type VicidialMockContext = {
   actor: (authorization: string | null) => Actor | undefined
-  people: () => Person[]
+  people: () => MockDialerPerson[]
   teams: () => Team[]
 }
 
@@ -149,7 +146,7 @@ const refuse = (status: number, detail: string, code: string): Refused => ({ ok:
 
 export function vicidialStatsHandlers(ctx: VicidialMockContext) {
   // The last Sync now asked for, which the sync-runs answer plays out.
-  let job: { id: string; start: string; end: string; began: number; takes: number } | null = null
+  let job: { id: string; start: string; end: string; began: number; takes: number; dialers: string[] } | null = null
 
   /** The caller, refused as the API refuses, or the scope they may read. */
   function gate(authorization: string | null, url: URL, needSync = false): Refused | Scope {
@@ -208,9 +205,16 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
     ]
     const includeUnmapped = scope.superAdmin && url.searchParams.get('include_unmapped') === 'true'
     const userId = url.searchParams.get('user_id')
+    const dialerId = url.searchParams.get('dialer_id')
+    const dialerOf = (id: string): string => {
+      const person = linked.get(id)
+      return (person && mockLink(person)?.dialer_id) ?? EAST
+    }
     const agentOf = (id: string): DialerAgent => {
       const person = linked.get(id)
       return {
+        dialer_id: dialerOf(id),
+        dialer_name: MOCK_DIALERS.find((dialer) => dialer.id === dialerOf(id))?.name ?? null,
         vicidial_user_id: id,
         user_id: person?.id ?? null,
         name: person?.name ?? null,
@@ -221,6 +225,7 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
     }
     const allowed = (id: string) => {
       const person = linked.get(id)
+      if (dialerId && dialerOf(id) !== dialerId) return false
       if (!person) return includeUnmapped && !userId
       if (userId && person.id !== userId) return false
       if (scope.teamId && person.team_id !== scope.teamId) return false
@@ -234,14 +239,26 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
     return { rows, agentOf, idle: idle && allowed(idle[0]) ? idle[0] : null }
   }
 
-  function meta(start: string, end: string, granularity: Granularity, today: string): StatsMeta {
+  function meta(url: URL, start: string, end: string, granularity: Granularity, today: string): StatsMeta {
+    const asked = url.searchParams.get('dialer_id')
+    const complete = days(start, end).every((day) => dayState(day, today) === 'ok')
+    const dialers = MOCK_DIALERS.filter(({ id, active }) => (asked ? id === asked : active)).map((dialer) => ({
+      id: dialer.id,
+      name: dialer.name,
+      data_complete: complete && dialer.id !== SOUTH,
+      last_synced_at:
+        dialer.id === SOUTH ? new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString() : new Date().toISOString(),
+      failed_days: [],
+      history_from: dialer.history_from,
+    }))
     return {
       start,
       end,
       granularity,
       stat_date_basis: 'dialer_server_tz',
       source: 'vicidial_api',
-      data_complete: days(start, end).every((day) => dayState(day, today) === 'ok'),
+      data_complete: dialers.every((dialer) => dialer.data_complete),
+      dialers,
       last_synced_at: new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString(),
     }
   }
@@ -316,7 +333,7 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
         .sort((a, b) => b.call_count - a.call_count || a.status.localeCompare(b.status))
       return res(
         ctx2.status(200),
-        ctx2.json({ meta: meta(start, end, granularity, today), sale_statuses: SALE, statuses, ...page(items, req.url) })
+        ctx2.json({ meta: meta(req.url, start, end, granularity, today), sale_statuses: SALE, statuses, ...page(items, req.url) })
       )
     }),
 
@@ -340,6 +357,8 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
               bucket_start: bucketStart,
               bucket_end: bucketEnd,
               agent: agentOf(row.agent),
+              dialer_id: agentOf(row.agent).dialer_id,
+              dialer_name: agentOf(row.agent).dialer_name,
               ingroup_id: row.group,
               calls_offered: null,
               calls_handled: 0,
@@ -367,7 +386,7 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
         )
       return res(
         ctx2.status(200),
-        ctx2.json({ meta: meta(start, end, granularity, today), denominator: 'handled', ...page(items, req.url) })
+        ctx2.json({ meta: meta(req.url, start, end, granularity, today), denominator: 'handled', ...page(items, req.url) })
       )
     }),
 
@@ -400,7 +419,7 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
       })
       const teamName = new Map(ctx.teams().map((team) => [team.id, team.name]))
       const report: ConversionReport = {
-        meta: meta(start, end, granularity, today),
+        meta: meta(req.url, start, end, granularity, today),
         scope,
         statuses_counted: counted,
         overall: {
@@ -426,7 +445,7 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
       const ready = prep(req)
       if (!ready.ok) return res(ctx2.status(ready.status), ctx2.json(ready.body))
       const { start, end, granularity, today } = ready
-      return res(ctx2.status(200), ctx2.json({ meta: meta(start, end, granularity, today), ...page([], req.url) }))
+      return res(ctx2.status(200), ctx2.json({ meta: meta(req.url, start, end, granularity, today), ...page([], req.url) }))
     }),
 
     rest.get('/admin/vicidial/stats/sync-runs', (req, res, ctx2) => {
@@ -439,54 +458,72 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
       const quarter = 15 * 60 * 1000
       const scheduled = Math.floor(Date.now() / quarter) * quarter
       const asked = job ? days(job.start, job.end) : []
-      const over = job !== null && Date.now() >= job.began + job.takes
-      const reached = job ? Math.min(asked.length, Math.max(0, Math.ceil(((Date.now() - job.began) / job.takes) * asked.length))) : 0
-      const finished = new Date(job && over ? Math.max(scheduled, job.began + job.takes) : scheduled).toISOString()
-      const turnOf = (day: string): string => {
+      // West is the slower of the two.
+      const takesOn = (dialer: string) => (job ? job.takes * (dialer === EAST ? 1 : 1.4) : 0)
+      const overOn = (dialer: string) => job !== null && Date.now() >= job.began + takesOn(dialer)
+      const allOver = job !== null && job.dialers.every(overOn)
+      const finished = new Date(
+        job && allOver ? Math.max(scheduled, job.began + Math.max(...job.dialers.map(takesOn))) : scheduled
+      ).toISOString()
+      const turnOf = (dialer: string, day: string): string => {
         const at = asked.indexOf(day)
-        return job && at >= 0 && at < reached
-          ? new Date(job.began + (job.takes / asked.length) * at).toISOString()
+        const mine = job?.dialers.includes(dialer) ? takesOn(dialer) : 0
+        const reached = job && mine ? Math.ceil(((Date.now() - job.began) / mine) * asked.length) : 0
+        return job && mine && at >= 0 && at < reached
+          ? new Date(job.began + (mine / asked.length) * at).toISOString()
           : new Date(scheduled).toISOString()
       }
       const status: SyncStatus = {
         sync_enabled: mode() !== 'sync_off',
         last_synced_at: finished,
         failed_runs_24h: 1,
-        days: days(start, end)
-          .map((day) => ({ day, state: dayState(day, today) }))
-          .filter(({ state }) => state !== 'none')
-          .map(({ day, state }) => ({
-            stat_date: day,
-            status: state as 'ok' | 'partial' | 'failed',
-            attempts: state === 'ok' ? 1 : 3,
-            error_code: state === 'failed' ? 'stats.vicidial.sync_failed' : null,
-            last_attempt_at: turnOf(day),
-            last_success_at: state === 'failed' ? null : turnOf(day),
-          })),
+        days: MOCK_DIALERS.flatMap((dialer) =>
+          days(start, end)
+            .map((day) => ({ day, state: dayState(day, today) }))
+            .filter(({ state }) => state !== 'none')
+            .map(({ day, state }) => ({
+              dialer_id: dialer.id,
+              stat_date: day,
+              status: state as 'ok' | 'partial' | 'failed',
+              attempts: state === 'ok' ? 1 : 3,
+              error_code: state === 'failed' ? 'stats.vicidial.sync_failed' : null,
+              last_attempt_at: turnOf(dialer.id, day),
+              last_success_at: state === 'failed' ? null : turnOf(dialer.id, day),
+            }))
+        ),
         runs: [
           // It takes a moment to start, as a queued job does.
           ...(job && Date.now() >= job.began
-            ? [
-                {
-                  id: job.id,
+            ? job.dialers.map((dialer) => {
+                const { id, start: from, end: to, began } = job!
+                const over = overOn(dialer)
+                return {
+                  id: `${id}:${dialer}`,
+                  dialer_id: dialer,
+                  request: { id, start: from, end: to, requested_at: new Date(began - 1500).toISOString() },
                   function: 'sync_vicidial_stats_range',
-                  window_start: job.start,
-                  window_end: job.end,
-                  status: !over
-                    ? ('running' as const)
-                    : asked.every((day) => dayState(day, today) === 'ok')
-                      ? ('ok' as const)
-                      : ('partial' as const),
+                  window_start: from,
+                  window_end: to,
+                  status:
+                    dialer === SOUTH
+                      ? ('failed' as const)
+                      : !over
+                        ? ('running' as const)
+                        : asked.every((day) => dayState(day, today) === 'ok')
+                          ? ('ok' as const)
+                          : ('partial' as const),
                   rows_written: over ? 42 : 0,
-                  error_code: null,
+                  error_code: dialer === SOUTH ? 'stats.vicidial.transport_error' : null,
                   dialer_version: '2.14-205',
-                  started_at: new Date(job.began).toISOString(),
-                  finished_at: over ? new Date(job.began + job.takes).toISOString() : null,
-                },
-              ]
+                  started_at: new Date(began).toISOString(),
+                  finished_at: over ? new Date(began + takesOn(dialer)).toISOString() : null,
+                }
+              })
             : []),
           {
             id: 'run-2',
+            dialer_id: EAST,
+            request: null,
             function: 'sync_vicidial_stats',
             window_start: shift(today, -2),
             window_end: today,
@@ -499,6 +536,8 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
           },
           {
             id: 'run-1',
+            dialer_id: SOUTH,
+            request: null,
             function: 'sync_vicidial_stats',
             window_start: shift(today, -2),
             window_end: today,
@@ -523,7 +562,7 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
       if (mode() === 'sync_off') {
         return res(ctx2.status(409), ctx2.json(body('syncing is switched off', 'stats.vicidial.sync_disabled')))
       }
-      const { start, end } = (await req.json()) as { start?: string; end?: string }
+      const { start, end, dialer_id } = (await req.json()) as { start?: string; end?: string; dialer_id?: string }
       if (!start || !end || start > end || end > dialerToday()) {
         return res(ctx2.status(422), ctx2.json(body('start must not be after end, and end not after today', 'stats.vicidial.invalid_range')))
       }
@@ -531,8 +570,19 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
         return res(ctx2.status(422), ctx2.json(body(`at most ${MAX_RANGE_DAYS} days`, 'stats.vicidial.range_too_large')))
       }
       const began = Date.now() + 1500
-      job = { id: `asked-${began}`, start, end, began, takes: Math.min(20_000, rangeDays({ start, end }) * 1000) }
-      return res(ctx2.status(202), ctx2.json({ job_id: `vicidial-sync:${start}:${end}`, start, end }))
+      const dialers = MOCK_DIALERS.filter(({ id, active }) => (dialer_id ? id === dialer_id : active)).map(({ id }) => id)
+      const id = `asked-${began}`
+      job = { id, start, end, began, takes: Math.min(20_000, rangeDays({ start, end }) * 1000), dialers }
+      return res(
+        ctx2.status(202),
+        ctx2.json({
+          request_id: id,
+          requested_at: new Date().toISOString(),
+          start,
+          end,
+          jobs: dialers.map((dialer) => ({ dialer_id: dialer, job_id: `vicidial-sync:${dialer}:${start}:${end}` })),
+        })
+      )
     }),
   ]
 }

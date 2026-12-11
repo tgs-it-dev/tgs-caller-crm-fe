@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { rest } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -34,7 +34,18 @@ const META: StatsMeta = {
   source: 'vicidial_api',
   data_complete: true,
   last_synced_at: '2026-12-10T13:31:02Z',
+  dialers: [],
 }
+
+const coverage = (id: string, name: string, over: Partial<StatsMeta['dialers'][number]> = {}) => ({
+  id,
+  name,
+  data_complete: true,
+  last_synced_at: '2026-12-10T13:31:02Z',
+  failed_days: [],
+  history_from: '2026-09-01',
+  ...over,
+})
 
 const SYNC: SyncStatus = {
   sync_enabled: true,
@@ -48,6 +59,8 @@ const SYNC: SyncStatus = {
 }
 
 const agent = (id: string, name: string | null) => ({
+  dialer_id: 'east',
+  dialer_name: 'East dialer',
   vicidial_user_id: id,
   user_id: name ? `u-${id}` : null,
   name,
@@ -96,6 +109,7 @@ const json = (status: number, body: Record<string, unknown>) =>
 const server = setupServer(
   rest.get('/auth/users', (_req, res, ctx) => res(ctx.json({ items: [], total: 0 }))),
   rest.get('/teams', (_req, res, ctx) => res(ctx.json({ items: [], total: 0 }))),
+  rest.get('/admin/dialers', (_req, res, ctx) => res(ctx.json({ server_ip: null, items: [] }))),
   rest.get(`${STATS}/sync-runs`, (_req, res, ctx) => res(ctx.json(SYNC))),
   json(200, REPORT)
 )
@@ -196,6 +210,37 @@ describe('the VICIdial stats page', () => {
     expect(screen.queryByText(/not configured/)).toBeNull()
   })
 
+  it('names the dialer that is behind, whose agent is whose, and narrows to one', async () => {
+    let asked: string | null = null
+    server.use(
+      rest.get(`${STATS}/dispositions`, (req, res, ctx) => {
+        asked = req.url.searchParams.get('dialer_id')
+        const dialers = [
+          coverage('east', 'East dialer'),
+          coverage('west', 'West dialer', { data_complete: false, failed_days: ['2026-11-17'] }),
+          coverage('new', 'New dialer', { history_from: '2026-11-18' }),
+        ]
+        return res(ctx.json({ ...REPORT, meta: { ...META, data_complete: false, dialers } }))
+      })
+    )
+    let went = ''
+    nav.replace = (to) => {
+      went = to
+    }
+    nav.params = new URLSearchParams('start=2026-11-16&end=2026-11-18&dialer=west&page=2')
+    render(<VicidialStatsScreen />)
+    const banner = (await screen.findByText(/may be incomplete/)).closest('[role="alert"]') as HTMLElement
+    expect(banner.textContent).toMatch(/West dialer: Nov 17, 2026 could not be read/)
+    expect(banner.textContent).toMatch(/New dialer's figures start Nov 18, 2026/)
+    expect(banner.textContent).not.toMatch(/East dialer/)
+    expect(within(screen.getByRole('table')).getAllByText('East dialer').length).toBe(2)
+    expect(asked).toBe('west')
+
+    fireEvent.change(screen.getByLabelText('Dialer'), { target: { value: 'east' } })
+    expect(went).toContain('dialer=east')
+    expect(went).not.toContain('page=')
+  })
+
   it('keeps the last view on screen while the next one loads', async () => {
     const { rerender } = render(<VicidialStatsScreen />)
     await screen.findByText('Fiona Fronter')
@@ -235,6 +280,8 @@ describe('the VICIdial stats page', () => {
     let stage: 'before' | 'queued' | 'running' | 'ok' = 'before'
     const run = (id: string, status: SyncRun['status'], started_at: string): SyncRun => ({
       id,
+      dialer_id: 'east',
+      request: { id, start: '2026-11-16', end: '2026-11-18', requested_at: started_at },
       function: 'sync_vicidial_stats_range',
       window_start: '2026-11-16',
       window_end: '2026-11-18',
@@ -250,7 +297,7 @@ describe('the VICIdial stats page', () => {
     server.use(
       rest.post(`${STATS}/sync`, (_req, res, ctx) => {
         stage = 'queued'
-        return res(ctx.status(202), ctx.json({ job_id: 'j', start: '2026-11-16', end: '2026-11-18' }))
+        return res(ctx.status(202), ctx.json({ jobs: [{ dialer_id: 'east', job_id: 'j' }] }))
       }),
       rest.get(`${STATS}/sync-runs`, (_req, res, ctx) =>
         res(
@@ -259,6 +306,7 @@ describe('the VICIdial stats page', () => {
             runs: stage === 'running' || stage === 'ok' ? [run('new', stage, began), old] : [old],
             days: [
               {
+                dialer_id: 'east',
                 stat_date: '2026-11-16',
                 status: 'ok',
                 attempts: 1,

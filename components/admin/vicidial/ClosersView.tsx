@@ -28,6 +28,7 @@ export function ClosersView({
   busy: boolean
 }) {
   const granularity = report.meta.granularity
+  const showDialer = report.meta.dialers.length > 1
   const estimated = report.items.some((row) => row.transfers_in_estimated)
 
   const columns = useMemo<DataColumn<CloserRow>[]>(
@@ -36,7 +37,14 @@ export function ClosersView({
         id: 'closer',
         header: 'Closer',
         // Day view only: a partial week or month is said once, in the banner.
-        render: (row) => <AgentCell agent={row.agent} partial={granularity === 'day' && !row.data_complete} />,
+        render: (row) => (
+          <AgentCell
+            agent={row.agent}
+            partial={granularity === 'day' && !row.data_complete}
+            // The row's own, which for somebody who moved isn't always the one they are on now.
+            dialer={showDialer ? row.dialer_name : null}
+          />
+        ),
       },
       {
         id: 'period',
@@ -60,7 +68,7 @@ export function ClosersView({
       count('sales', 'Sales', (row) => row.sales),
       { id: 'success', header: 'Success', align: 'right', render: (row) => <Rate value={row.success_rate} /> },
     ],
-    [granularity]
+    [granularity, showDialer]
   )
 
   return (
@@ -72,12 +80,12 @@ export function ClosersView({
           <p className="text-sm leading-[140%] text-slate">
             Success is sales over the calls the closer handled.
             {estimated &&
-              ' Transfers in are an estimate: calls on the closer in-groups, less those that came in directly on a phone number.'}
+              ' Transfers in are an estimate: every call on the closer queues.'}
           </p>
         }
         rows={report.items}
         columns={columns}
-        getRowId={(row) => `${row.bucket_start}:${row.agent.vicidial_user_id}:${row.ingroup_id}`}
+        getRowId={(row) => `${row.bucket_start}:${row.dialer_id}:${row.agent.vicidial_user_id}:${row.ingroup_id}`}
         emptyMessage="No closer calls in this range."
         paging={paging}
         minWidth="max-content"

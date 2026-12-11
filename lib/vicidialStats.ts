@@ -1,115 +1,31 @@
 import { apiUrl } from '@/lib/apiUrl'
 import { AuthError, authError } from '@/lib/auth'
-import { BUSINESS_TIMEZONE, formatDayRange } from '@/lib/format'
+import { BUSINESS_TIMEZONE, formatDay, formatDayRange, formatInstant } from '@/lib/format'
+import type { components } from '@/lib/generated/schema'
 import { formatMonth } from '@/lib/policies'
 import { businessDay, type DateRange } from '@/lib/reporting'
 
-// The shapes of `/admin/vicidial/stats/*`, as agreed with the backend.
-// Written out here only until its schemas land in lib/generated/schema.d.ts:
-// then each one becomes `components['schemas'][...]` and these go.
+type Schemas = components['schemas']
 
-export type Granularity = 'day' | 'week' | 'month'
-export type Scope = 'fronter' | 'closer'
+export type Granularity = StatsMeta['granularity']
+export type Scope = ConversionReport['scope']
 
-export type StatsMeta = {
-  start: string
-  end: string
-  granularity: Granularity
-  stat_date_basis: 'dialer_server_tz'
-  source: 'vicidial_api'
-  /** False when any day in the range is partial, failed or not synced yet. */
-  data_complete: boolean
-  last_synced_at: string | null
-}
-
+export type StatsMeta = Schemas['StatsMeta']
+/** How complete one dialer's figures are for the dates asked for. */
+export type DialerCoverage = Schemas['DialerCoverage']
 /** Who a row belongs to. An empty `vicidial_user_id` is calls no agent handled. */
-export type DialerAgent = {
-  vicidial_user_id: string
-  user_id: string | null
-  name: string | null
-  team_id: string | null
-  team_name: string | null
-  active: boolean | null
-}
+export type DialerAgent = Schemas['StatsAgent']
+export type DispositionRow = DispositionsReport['items'][number]
+export type StatusCount = DispositionsReport['statuses'][number]
+export type DispositionsReport = Schemas['DispositionsResponse']
+export type CloserRow = CloserReport['items'][number]
+export type CloserReport = Schemas['ClosersResponse']
+export type ConversionReport = Schemas['ConversionResponse']
+export type SyncRun = Schemas['SyncRunItem']
+export type SyncStatus = Schemas['SyncRunsResponse']
+export type SyncQueued = Schemas['SyncRangeResponse']
 
-type Bucket = { bucket_start: string; bucket_end: string }
-
-export type DispositionRow = Bucket & {
-  agent: DialerAgent
-  calls: number
-  statuses: Record<string, number>
-  sales: number
-  conversion_rate: number | null
-  data_complete: boolean
-}
-
-export type StatusCount = { status: string; call_count: number }
-
-type Paged<T> = { items: T[]; total: number; limit: number; offset: number }
-
-export type DispositionsReport = Paged<DispositionRow> & {
-  meta: StatsMeta
-  sale_statuses: string[]
-  /** Every status in the whole result, most calls first: the order columns keep. */
-  statuses: StatusCount[]
-}
-
-export type CloserRow = Bucket & {
-  agent: DialerAgent
-  ingroup_id: string
-  calls_offered: number | null
-  calls_handled: number
-  transfers_in: number
-  transfers_in_estimated: boolean
-  sales: number
-  success_rate: number | null
-  data_complete: boolean
-}
-
-export type CloserReport = Paged<CloserRow> & { meta: StatsMeta; denominator: 'handled' }
-
-export type ConversionFigure = { numerator: number; denominator: number; rate: number | null }
-
-export type ConversionReport = {
-  meta: StatsMeta
-  scope: Scope
-  statuses_counted: string[]
-  overall: ConversionFigure & { transfers_in: number | null }
-  by_bucket: (ConversionFigure & Bucket)[]
-  by_team: (ConversionFigure & { team_id: string; team_name: string })[]
-}
-
-export type SyncDay = {
-  stat_date: string
-  status: 'ok' | 'partial' | 'failed'
-  attempts: number
-  error_code: string | null
-  last_attempt_at: string | null
-  last_success_at: string | null
-}
-
-export type SyncRun = {
-  id: string
-  function: string
-  window_start: string
-  window_end: string
-  status: 'running' | 'ok' | 'partial' | 'failed'
-  rows_written: number
-  error_code: string | null
-  dialer_version: string | null
-  started_at: string
-  finished_at: string | null
-}
-
-export type SyncStatus = Omit<Paged<SyncRun>, 'items'> & {
-  sync_enabled: boolean
-  last_synced_at: string | null
-  failed_runs_24h: number
-  days: SyncDay[]
-  runs: SyncRun[]
-}
-
-export type SyncQueued = { job_id: string; start: string; end: string }
+type Bucket = Pick<DispositionRow, 'bucket_start' | 'bucket_end'>
 
 /** On unless the build turns it off with "off" (see CLAUDE.md). */
 export const VICIDIAL_STATS_ENABLED = process.env.NEXT_PUBLIC_VICIDIAL_STATS !== 'off'
@@ -147,6 +63,8 @@ export type StatsFilters = {
   end: string
   granularity: Granularity
   stage: Scope
+  /** One dialer's figures; null is every dialer together. */
+  dialerId: string | null
   teamId: string | null
   agentId: string | null
   /** Dialer users with no CRM account, and calls no agent took. The API honours it for a Super Admin only. */
@@ -189,6 +107,7 @@ export function readFilters(params: URLSearchParams, now: Date = new Date()): St
   const end = params.get('end')
   const range = realDay(start) && realDay(end) ? { start, end } : defaultRange(now)
   const page = Number(params.get('page'))
+  const dialerId = params.get('dialer')
   const teamId = params.get('team_id')
   const agentId = params.get('agent_id')
   return {
@@ -198,6 +117,7 @@ export function readFilters(params: URLSearchParams, now: Date = new Date()): St
     // Month first: one row per agent for the range, then Week or Day to look closer.
     granularity: oneOf(params.get('granularity'), GRANULARITIES, 'month'),
     stage: oneOf(params.get('stage'), STAGES, 'fronter'),
+    dialerId: dialerId && SAFE_ID.test(dialerId) ? dialerId : null,
     teamId: teamId && SAFE_ID.test(teamId) ? teamId : null,
     agentId: agentId && SAFE_ID.test(agentId) ? agentId : null,
     includeUnmapped: params.get('unmapped') === '1',
@@ -221,7 +141,7 @@ export function rangeProblem(range: DateRange, today: string = dialerToday()): s
   return null
 }
 
-/** The query every stats read sends: its range, granularity, team and agent. */
+/** The query every stats read sends: its range, granularity, dialer, team and agent. */
 export function statsQuery(filters: StatsFilters, extra: Record<string, string> = {}): URLSearchParams {
   const query = new URLSearchParams({
     start: filters.start,
@@ -229,6 +149,7 @@ export function statsQuery(filters: StatsFilters, extra: Record<string, string> 
     granularity: filters.granularity,
     ...extra,
   })
+  if (filters.dialerId) query.set('dialer_id', filters.dialerId)
   if (filters.teamId) query.set('team_id', filters.teamId)
   if (filters.agentId) query.set('user_id', filters.agentId)
   if (filters.includeUnmapped) query.set('include_unmapped', 'true')
@@ -283,17 +204,18 @@ export function fetchConversion(
   return read<ConversionReport>(`${BASE}/conversion?${query}`, token, { signal })
 }
 
-/** Sync runs and each day's state for the range, newest runs first. */
+/** Sync runs and each day's state for the range, on every dialer, newest runs first. */
 export function fetchSyncRuns(range: DateRange, token: string, signal?: AbortSignal): Promise<SyncStatus> {
-  const query = new URLSearchParams({ start: range.start, end: range.end, limit: '20', offset: '0' })
+  // A year on one dialer is a dozen runs, beside every dialer's own scheduled ones.
+  const query = new URLSearchParams({ start: range.start, end: range.end, limit: '200', offset: '0' })
   return read<SyncStatus>(`${BASE}/sync-runs?${query}`, token, { signal })
 }
 
-/** Queues a re-sync of the range. Never retried here: one click, one request. */
-export function triggerSync(range: DateRange, token: string): Promise<SyncQueued> {
+/** Queues a re-sync of the range, on one dialer or all. Never retried here: one click, one request. */
+export function triggerSync(range: DateRange, dialerId: string | null, token: string): Promise<SyncQueued> {
   return read<SyncQueued>(`${BASE}/sync`, token, {
     method: 'POST',
-    body: JSON.stringify({ start: range.start, end: range.end }),
+    body: JSON.stringify({ ...range, ...(dialerId ? { dialer_id: dialerId } : {}) }),
   })
 }
 
@@ -385,84 +307,172 @@ export function periodLabel(range: DateRange): string {
   return `${formatDayRange(range.start, range.end)}, dialer time`
 }
 
-// Following a sync. The server runs it in the background and saves each day as
-// it finishes, so how far it has got is read from the runs and days it reports.
+/** Which dialers' figures here are not the whole story, one line each. */
+export function dialerGaps(dialers: readonly DialerCoverage[], range: DateRange): string[] {
+  return dialers.flatMap(({ name, history_from, failed_days, last_synced_at, data_complete }) => {
+    const lines: string[] = []
+    if (!data_complete) {
+      const missing =
+        failed_days.length === 0
+          ? 'some days are not in yet'
+          : failed_days.length === 1
+            ? `${formatDay(failed_days[0])} could not be read`
+            : `${failed_days.length} days could not be read`
+      const last = last_synced_at ? `Last synced ${formatInstant(last_synced_at)}.` : 'Never synced.'
+      lines.push(`${name}: ${missing}. ${last}`)
+    }
+    if (history_from > range.start) lines.push(`${name}'s figures start ${formatDay(history_from)}.`)
+    return lines
+  })
+}
+
+// Following a sync. The server runs it in the background, each dialer by itself,
+// and saves each day as it finishes. A long range is done 30 days at a time, so
+// one request is several runs, all carrying the request they belong to. How far
+// each dialer has got is read from those runs and the days they reach.
 
 const MANUAL_SYNC = 'sync_vicidial_stats_range'
 const MINUTE = 60 * 1000
-/** A queued sync tries for about five minutes to get its turn, then gives up. */
+/** A queued sync tries every minute, so one still not started this long after its turn came isn't coming. */
 const NEVER_STARTED_AFTER = 7 * MINUTE
-/** The server stops a sync at two hours; one still "running" later was cut off. */
+/** The server stops a run at two hours; one still "running" later was cut off. */
 const CUT_OFF_AFTER = 135 * MINUTE
 
-/** A sync to follow: its dates, the run that was newest before it, and when we began. */
-export type SyncWatch = { range: DateRange; after: string | null; since: number }
+/** A sync to follow: its dates, when we began, and for each dialer the last request that was over by then. */
+export type SyncWatch = { range: DateRange; since: number; dialers: Record<string, string | null> }
 
 export type SyncProgress =
   | { state: 'starting' | 'waiting' | 'done' | 'partial' | 'failed' | 'lost' }
   | { state: 'running'; done: number; total: number; secondsLeft: number | null }
 
+/** Each dialer's progress, by its id. */
+export type DialersProgress = Record<string, SyncProgress>
+
+type SyncRequest = NonNullable<SyncRun['request']>
+/** A run Sync now asked for. */
+type AskedRun = SyncRun & { dialer_id: string; request: SyncRequest }
+
 const cutOff = (run: SyncRun, now: number) => now - Date.parse(run.started_at) > CUT_OFF_AFTER
 
-/** The newest Sync now run for exactly these dates. The API lists newest first. */
-function newestManual(status: SyncStatus, range: DateRange): SyncRun | undefined {
-  return status.runs.find(
-    (run) =>
-      run.function === MANUAL_SYNC && run.window_start === range.start && run.window_end === range.end
+const isAsked = (run: SyncRun): run is AskedRun =>
+  run.function === MANUAL_SYNC && run.request !== null && run.dialer_id !== null
+
+/** The newest request for exactly these dates on one dialer, as its runs. The API lists newest first. */
+function newestRequest(status: SyncStatus, dialerId: string, range: DateRange): AskedRun[] {
+  const asked = status.runs
+    .filter(isAsked)
+    .filter(
+      (run) =>
+        run.dialer_id === dialerId && run.request.start === range.start && run.request.end === range.end
+    )
+  return asked.filter((run) => run.request.id === asked[0].request.id)
+}
+
+/** When one dialer last had a sync going, which is `now` while it has. Others wait for it, however long. */
+function lastBusy(status: SyncStatus, dialerId: string, now: number): number {
+  const runs = status.runs.filter(
+    (run) => run.dialer_id === dialerId && !(run.status === 'running' && cutOff(run, now))
   )
+  return Math.max(
+    0,
+    ...runs.map((run) => (run.status === 'running' ? now : Date.parse(run.finished_at ?? run.started_at)))
+  )
+}
+
+/** How a request's runs say it ended, or null while there is more to come. */
+function ended(runs: AskedRun[], busyAt: number, now: number): 'done' | 'partial' | 'failed' | 'lost' | null {
+  const [newest] = runs
+  if (newest.status === 'running') return cutOff(newest, now) ? 'lost' : null
+  // A failed piece ends the request: the server doesn't go on to the earlier days.
+  if (newest.status === 'failed') return runs.length === 1 ? 'failed' : 'partial'
+  // Newest days first, so the piece that begins on the first day is the last one.
+  if (newest.window_start > newest.request.start) {
+    return now - busyAt > NEVER_STARTED_AFTER ? 'lost' : null
+  }
+  return runs.every((run) => run.status === 'ok') ? 'done' : 'partial'
 }
 
 /**
  * Queues a sync and says how to follow it. The runs are read first, so the new
- * one is told from the last by its id and never by this browser's clock. One
- * already running (somebody else asked for the same dates) is simply followed.
+ * request is told from the last by its id and never by this browser's clock. One
+ * already going (somebody else asked for the same dates) is simply followed.
  */
-export async function startSync(range: DateRange, token: string): Promise<SyncWatch> {
-  const newest = newestManual(await fetchSyncRuns(range, token), range)
-  await triggerSync(range, token)
-  return { range, after: newest && newest.status !== 'running' ? newest.id : null, since: Date.now() }
+export async function startSync(range: DateRange, dialerId: string | null, token: string): Promise<SyncWatch> {
+  const before = await fetchSyncRuns(range, token)
+  const since = Date.now()
+  const { jobs } = await triggerSync(range, dialerId, token)
+  const dialers: SyncWatch['dialers'] = {}
+  for (const job of jobs) {
+    const runs = newestRequest(before, job.dialer_id, range)
+    const over = runs.length > 0 && ended(runs, lastBusy(before, job.dialer_id, since), since)
+    dialers[job.dialer_id] = over ? runs[0].request.id : null
+  }
+  return { range, since, dialers }
 }
 
 /** A Sync now already going that overlaps these dates, to pick up on opening the page. */
 export function runningSync(status: SyncStatus, range: DateRange, now: number): SyncWatch | null {
-  const run = status.runs.find(
-    (each) =>
-      each.function === MANUAL_SYNC &&
-      each.status === 'running' &&
-      !cutOff(each, now) &&
-      each.window_start <= range.end &&
-      each.window_end >= range.start
-  )
-  return run ? { range: { start: run.window_start, end: run.window_end }, after: null, since: now } : null
+  const going = status.runs
+    .filter(isAsked)
+    .filter((run) => run.status === 'running' && !cutOff(run, now))
+    .find(({ request }) => request.start <= range.end && request.end >= range.start)
+  if (!going) return null
+  const { id, start, end } = going.request
+  const dialers: SyncWatch['dialers'] = {}
+  for (const run of status.runs.filter(isAsked)) if (run.request.id === id) dialers[run.dialer_id] = null
+  return { range: { start, end }, since: now, dialers }
 }
 
-/** How far a followed sync has got. `status` must cover the sync's own dates. */
-export function syncProgress(status: SyncStatus, watch: SyncWatch, now: number): SyncProgress {
-  const newest = newestManual(status, watch.range)
-  const run = newest && newest.id !== watch.after ? newest : null
-  if (!run) {
-    if (now - watch.since > NEVER_STARTED_AFTER) return { state: 'lost' }
-    const busy = status.runs.some((each) => each.status === 'running' && !cutOff(each, now))
-    return { state: busy ? 'waiting' : 'starting' }
+function dialerProgress(status: SyncStatus, watch: SyncWatch, dialerId: string, now: number): SyncProgress {
+  const runs = newestRequest(status, dialerId, watch.range)
+  const busyAt = lastBusy(status, dialerId, now)
+  if (runs.length === 0 || runs[0].request.id === watch.dialers[dialerId]) {
+    if (now - Math.max(watch.since, busyAt) > NEVER_STARTED_AFTER) return { state: 'lost' }
+    return { state: busyAt === now ? 'waiting' : 'starting' }
   }
-  if (run.status === 'ok') return { state: 'done' }
-  if (run.status !== 'running') return { state: run.status }
-  if (cutOff(run, now)) return { state: 'lost' }
+  const outcome = ended(runs, busyAt, now)
+  if (outcome) return { state: outcome }
 
-  const began = Date.parse(run.started_at)
-  const attempts = status.days
-    .filter((day) => day.stat_date >= watch.range.start && day.stat_date <= watch.range.end)
-    .map((day) => (day.last_attempt_at ? Date.parse(day.last_attempt_at) : 0))
-    .filter((at) => at >= began)
+  const asked = Date.parse(runs[0].request.requested_at)
+  const began = Math.min(...runs.map((run) => Date.parse(run.started_at)))
+  const turns = status.days
+    .filter(
+      (day) =>
+        day.dialer_id === dialerId &&
+        day.stat_date >= watch.range.start &&
+        day.stat_date <= watch.range.end
+    )
+    .map((day) => Date.parse(day.last_attempt_at))
+    .filter((at) => at >= asked)
   const total = rangeDays(watch.range)
   // A day's time is when its turn came, so the latest of N days marks N - 1 finished ones.
-  const perDay = attempts.length > 1 ? (Math.max(...attempts) - began) / (attempts.length - 1) : null
+  const perDay = turns.length > 1 ? (Math.max(...turns) - began) / (turns.length - 1) : null
   return {
     state: 'running',
-    done: attempts.length,
+    done: turns.length,
     total,
-    secondsLeft: perDay === null ? null : Math.round((perDay * (total - attempts.length)) / 1000),
+    secondsLeft:
+      perDay === null || perDay <= 0 ? null : Math.round((perDay * (total - turns.length)) / 1000),
   }
+}
+
+/** How far a followed sync has got on each dialer. `status` must cover the sync's own dates. */
+export function syncProgress(status: SyncStatus, watch: SyncWatch, now: number): DialersProgress {
+  return Object.fromEntries(
+    Object.keys(watch.dialers).map((id) => [id, dialerProgress(status, watch, id, now)])
+  )
+}
+
+export function stillSyncing(progress: DialersProgress): boolean {
+  return Object.values(progress).some(({ state }) => ['starting', 'waiting', 'running'].includes(state))
+}
+
+/** Days finished across every dialer, to know when there is something new to show. */
+export function daysDone(progress: DialersProgress): number {
+  return Object.values(progress).reduce(
+    (sum, each) => sum + (each.state === 'running' ? each.done : each.state === 'done' ? MAX_RANGE_DAYS : 0),
+    0
+  )
 }
 
 /** "about 2 minutes left", only ever an estimate. */
@@ -496,6 +506,9 @@ export function problemOf(err: unknown): StatsProblem {
   // A link naming an agent off the viewer's teams: said on the filters, like a bad range.
   if (err.status === 404 && err.code === 'user.not_found') {
     return { kind: 'invalid', message: "That agent isn't on a team you can see." }
+  }
+  if (err.status === 404 && err.code === 'dialer.not_found') {
+    return { kind: 'invalid', message: 'That dialer is not here any more. Choose another one.' }
   }
   return { kind: 'other' }
 }

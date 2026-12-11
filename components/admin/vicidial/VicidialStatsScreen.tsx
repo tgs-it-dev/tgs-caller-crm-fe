@@ -1,13 +1,14 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { DateRangePicker } from '@/components/admin/DateRangePicker'
 import { ClosersView } from '@/components/admin/vicidial/ClosersView'
 import { ConversionView } from '@/components/admin/vicidial/ConversionView'
 import { DispositionsView } from '@/components/admin/vicidial/DispositionsView'
 import { Notice } from '@/components/admin/vicidial/parts'
-import { SyncProgress } from '@/components/admin/vicidial/SyncProgress'
+import { SyncProgress, syncOutcome } from '@/components/admin/vicidial/SyncProgress'
 import { SyncChip, SyncDialog, type SyncState } from '@/components/admin/vicidial/SyncStatus'
 import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
 import { Button } from '@/components/ui/Button'
@@ -16,6 +17,7 @@ import { PageShell } from '@/components/ui/PageShell'
 import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
 import { isSuperAdmin } from '@/lib/auth'
+import { listDialers } from '@/lib/dialers'
 import { formatInstant } from '@/lib/format'
 import type { DateRange } from '@/lib/reporting'
 import { waitForMocking } from '@/lib/mockReady'
@@ -28,6 +30,8 @@ import {
   PAGE_SIZE,
   STAGES,
   VIEWS,
+  daysDone,
+  dialerGaps,
   dialerToday,
   fetchAgentDispositions,
   fetchCloserPerformance,
@@ -38,13 +42,14 @@ import {
   rangeProblem,
   readFilters,
   runningSync,
+  stillSyncing,
   syncProgress,
   type CloserReport,
   type ConversionReport,
+  type DialersProgress,
   type DispositionsReport,
   type StatsFilters,
   type StatsProblem,
-  type SyncProgress as Progress,
   type SyncStatus,
   type SyncWatch,
 } from '@/lib/vicidialStats'
@@ -105,6 +110,7 @@ export function VicidialStatsScreen() {
   const roles = user?.roles ?? []
   const superAdmin = isSuperAdmin(roles)
   const canSync = can(roles, 'stats.vicidial.sync')
+  const canConfigure = can(roles, 'stats.vicidial.config')
 
   const query = params.toString()
   // A Team Admin's reach is their own team, so a link carrying a team or the
@@ -124,7 +130,9 @@ export function VicidialStatsScreen() {
   const [syncing, setSyncing] = useState(false)
   // The sync being followed, and what to say about it; the last word outlives the sync.
   const [watch, setWatch] = useState<SyncWatch | null>(null)
-  const [progress, setProgress] = useState<{ range: DateRange; now: Progress } | null>(null)
+  const [progress, setProgress] = useState<{ range: DateRange; now: DialersProgress } | null>(null)
+  // Every dialer seen so far, by id: a reply narrowed to one names only that one.
+  const [dialers, setDialers] = useState<Record<string, string>>({})
   const [teams, setTeams] = useState<Team[]>([])
   const [users, setUsers] = useState<User[]>([])
   const [reload, setReload] = useState(0)
@@ -158,10 +166,17 @@ export function VicidialStatsScreen() {
     let cancelled = false
     waitForMocking()
       .then(() =>
-        withSession((token) => Promise.all([listUsers(token), superAdmin ? listTeams(token) : null]))
+        withSession((token) =>
+          Promise.all([
+            listUsers(token),
+            superAdmin ? listTeams(token) : null,
+            canConfigure ? listDialers(token).catch(() => null) : null,
+          ])
+        )
       )
-      .then(([userList, teamList]) => {
+      .then(([userList, teamList, dialerList]) => {
         if (cancelled) return
+        if (dialerList) setDialers((known) => ({ ...known, ...namesOf(dialerList.items) }))
         setUsers([...userList.items].sort((a, b) => a.name.localeCompare(b.name)))
         if (teamList) setTeams([...teamList.items].sort((a, b) => a.name.localeCompare(b.name)))
       })
@@ -170,7 +185,7 @@ export function VicidialStatsScreen() {
     return () => {
       cancelled = true
     }
-  }, [superAdmin])
+  }, [canConfigure, superAdmin])
 
   useEffect(() => {
     // The client already knows the API would refuse this range: no round trip.
@@ -180,6 +195,7 @@ export function VicidialStatsScreen() {
       .then(() => withSession((token) => load(filters, token, controller.signal)))
       .then((loaded) => {
         setState({ status: 'ready', loaded })
+        setDialers((known) => ({ ...known, ...namesOf(loaded.report.meta.dialers) }))
         if (chipUnconfigured.current) {
           chipUnconfigured.current = false
           setSyncReload((n) => n + 1)
@@ -241,10 +257,10 @@ export function VicidialStatsScreen() {
       }
       const next = syncProgress(status, watch, now)
       setProgress({ range: watch.range, now: next })
-      if (next.state === 'starting' || next.state === 'waiting') return
-      if (next.state === 'running') {
-        if (next.done > daysSeen.current && now - reloadedAt.current >= RELOAD_EVERY_MS) {
-          daysSeen.current = next.done
+      if (stillSyncing(next)) {
+        const done = daysDone(next)
+        if (done > daysSeen.current && now - reloadedAt.current >= RELOAD_EVERY_MS) {
+          daysSeen.current = done
           reloadFigures()
         }
         return
@@ -286,7 +302,7 @@ export function VicidialStatsScreen() {
   }, [range, rangeIssue, syncReload, watch])
 
   useEffect(() => {
-    if (progress?.now.state !== 'done') return
+    if (!progress || syncOutcome(progress.now) !== 'done') return
     const timer = setTimeout(() => setProgress(null), DONE_SHOWS_MS)
     return () => clearTimeout(timer)
   }, [progress])
@@ -308,11 +324,14 @@ export function VicidialStatsScreen() {
   })
   // The sync's own note already says these dates are incomplete: once is enough.
   const saidPartial =
-    progress?.now.state === 'partial' &&
+    progress !== null &&
+    ['partial', 'mixed'].includes(syncOutcome(progress.now) ?? '') &&
     progress.range.start === range.start &&
     progress.range.end === range.end
   // Nothing is in flight while the range is refused, so nothing is dimmed for it.
   const busy = state.status === 'loading' && !rangeIssue
+  const dialerNames = Object.entries(dialers).sort(([, a], [, b]) => a.localeCompare(b))
+  const gaps = shown ? dialerGaps(shown.report.meta.dialers, range) : []
 
   return (
     <PageShell
@@ -366,6 +385,22 @@ export function VicidialStatsScreen() {
                 onChange={(stage) => update({ stage })}
               />
             )}
+            {(dialerNames.length > 1 || filters.dialerId) && (
+              <div className="w-[180px]">
+                <Select
+                  label="Dialer"
+                  value={filters.dialerId ?? ''}
+                  onChange={(event) => update({ dialer: event.target.value })}
+                >
+                  <option value="">All dialers</option>
+                  {dialerNames.map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
             {superAdmin && (
               <div className="w-[200px]">
                 <Select
@@ -414,10 +449,17 @@ export function VicidialStatsScreen() {
         </section>
 
         {progress && (
-          <SyncProgress range={progress.range} progress={progress.now} onDismiss={() => setProgress(null)} />
+          <SyncProgress
+            range={progress.range}
+            progress={progress.now}
+            names={dialers}
+            onDismiss={() => setProgress(null)}
+          />
         )}
 
-        {state.status === 'failed' && <ProblemNotice problem={state.problem} lastSynced={lastSynced} />}
+        {state.status === 'failed' && (
+          <ProblemNotice problem={state.problem} lastSynced={lastSynced} canConfigure={canConfigure} />
+        )}
 
         {state.status === 'loading' && !shown && !rangeIssue && (
           <p className="rounded-xl border-hairline border-slate bg-white px-4 py-10 text-center text-sm text-slate">
@@ -427,9 +469,21 @@ export function VicidialStatsScreen() {
 
         {shown && !shown.report.meta.data_complete && !saidPartial && (
           <Notice tone="warning" title="Data may be incomplete for part of this range.">
-            {lastSynced
-              ? `Last successful sync: ${formatInstant(lastSynced)}.`
-              : 'Some days have not been synced from the dialer yet.'}
+            {gaps.length > 0 ? (
+              gaps.map((line) => <p key={line}>{line}</p>)
+            ) : lastSynced ? (
+              `Last successful sync: ${formatInstant(lastSynced)}.`
+            ) : (
+              'Some days have not been synced from the dialer yet.'
+            )}
+          </Notice>
+        )}
+
+        {shown?.report.meta.data_complete && gaps.length > 0 && (
+          <Notice tone="info" title="Part of this range is from before the first day brought in.">
+            {gaps.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
           </Notice>
         )}
 
@@ -445,12 +499,15 @@ export function VicidialStatsScreen() {
       {syncing && (
         <SyncDialog
           range={range}
+          dialer={
+            filters.dialerId ? { id: filters.dialerId, name: dialers[filters.dialerId] ?? 'that dialer' } : null
+          }
           syncEnabled={sync.status !== 'ready' || sync.sync.sync_enabled}
           onClose={() => setSyncing(false)}
           onQueued={(queued) => {
             setSyncing(false)
             daysSeen.current = 0
-            setProgress({ range: queued.range, now: { state: 'starting' } })
+            setProgress({ range: queued.range, now: starting(queued) })
             setWatch(queued)
           }}
         />
@@ -459,8 +516,22 @@ export function VicidialStatsScreen() {
   )
 }
 
+const namesOf = (dialers: readonly { id: string; name: string }[]): Record<string, string> =>
+  Object.fromEntries(dialers.map(({ id, name }) => [id, name]))
+
+const starting = (watch: SyncWatch): DialersProgress =>
+  Object.fromEntries(Object.keys(watch.dialers).map((id) => [id, { state: 'starting' as const }]))
+
 /** Each failure said its own way, with no figures behind it. */
-function ProblemNotice({ problem, lastSynced }: { problem: StatsProblem; lastSynced: string | null }) {
+function ProblemNotice({
+  problem,
+  lastSynced,
+  canConfigure,
+}: {
+  problem: StatsProblem
+  lastSynced: string | null
+  canConfigure: boolean
+}) {
   switch (problem.kind) {
     case 'forbidden':
       return (
@@ -471,7 +542,13 @@ function ProblemNotice({ problem, lastSynced }: { problem: StatsProblem; lastSyn
     case 'unconfigured':
       return (
         <Notice tone="info" title="VICIdial statistics are not configured yet.">
-          Ask a Super Admin to connect the dialer.
+          {canConfigure ? (
+            <Link href="/admin/dialers" className="font-semibold text-ink underline">
+              Add a dialer
+            </Link>
+          ) : (
+            'Ask a Super Admin to connect the dialer.'
+          )}
         </Notice>
       )
     case 'sync_failed':

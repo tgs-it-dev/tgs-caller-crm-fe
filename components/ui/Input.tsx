@@ -4,7 +4,7 @@ import { InputHTMLAttributes, ReactNode, forwardRef, useId } from 'react'
 import TextField from '@mui/material/TextField'
 import InputAdornment from '@mui/material/InputAdornment'
 
-type InputProps = InputHTMLAttributes<HTMLInputElement> & {
+type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & {
   /** Omit in card headers — same as Select — so the control lines up with `small` buttons. */
   label?: ReactNode
   startAdornment?: ReactNode

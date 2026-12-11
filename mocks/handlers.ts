@@ -1,5 +1,7 @@
+import type { LinkChange } from '../lib/dialers'
 import { rest } from 'msw'
 import { deskLogin, deskLogout, deskRefresh, opsHandlers } from './ops'
+import { dialerHandlers, mockLink, mockLinkRefusal, setMockLink } from './dialers'
 import { vicidialStatsHandlers } from './vicidialStats'
 import type { FieldError } from '../lib/apiError'
 import { roleSatisfies, type Role } from '../lib/auth'
@@ -75,9 +77,13 @@ type MockUser = {
   must_change_password?: boolean
   /** The users upload that created them. */
   data_import_id?: string
-  /** Their user on the dialer, for VICIdial stats. */
+  /** Their user on their dialer, for VICIdial stats. Without `dialer_id`, East's or West's by the ID. */
   vicidial_user_id?: string | null
+  dialer_id?: string | null
+  dialer_since?: string | null
 }
+
+type MockDialerLink = Omit<LinkChange, 'user_id'>
 
 const SEEDED_AT = new Date(Date.now() - 1000 * 60 * 60 * 24 * 30).toISOString()
 
@@ -373,28 +379,13 @@ function describeUser(body: {
   return null
 }
 
-/**
- * Why the dialer link can't be set: only with `stats.vicidial.config` (a Super
- * Admin), in the dialer's own ID format, and one account per dialer user.
- */
-function mockDialerIdRefusal(actor: MockUser, value: string | null | undefined, selfId: string | null) {
-  if (value === undefined) return null
+/** Why the dialer link can't be set: a Super Admin's only, and then as the Dialers page refuses it. */
+function mockDialerLinkRefusal(actor: MockUser, link: MockDialerLink | null | undefined, userId: string) {
+  if (!link) return null
   if (!actor.roles.includes('super_admin')) {
-    return { status: 403, body: authErrorBody("only a Super Admin can link a dialer user", 'auth.forbidden') }
+    return { status: 403, body: authErrorBody('only a Super Admin can link a dialer user', 'auth.forbidden') }
   }
-  if (value === null) return null
-  if (!/^[A-Za-z0-9_-]{1,20}$/.test(value)) {
-    return {
-      status: 422,
-      body: authErrorBody('invalid dialer user id', 'validation_error', [
-        { field: 'vicidial_user_id', in: 'body', message: 'Use up to 20 letters, numbers, dashes or underscores.' },
-      ]),
-    }
-  }
-  if (MOCK_USERS.some((other) => other.id !== selfId && other.vicidial_user_id === value)) {
-    return { status: 409, body: authErrorBody(`dialer user already linked: ${value}`, 'user.vicidial_user_id_taken') }
-  }
-  return null
+  return mockLinkRefusal(MOCK_USERS, [{ ...link, user_id: userId }])
 }
 
 /** The wire shape of a user — the mock list carries a password the API never returns. */
@@ -411,6 +402,7 @@ function userBody(user: MockUser) {
     timezone: user.timezone ?? BUSINESS_TIMEZONE,
     must_change_password: Boolean(user.must_change_password),
     vicidial_user_id: user.vicidial_user_id ?? null,
+    dialer_link: mockLink(user),
   }
 }
 
@@ -4196,7 +4188,7 @@ export const handlers = [
       password?: string
       roles?: Role[]
       team_id?: string | null
-      vicidial_user_id?: string | null
+      dialer_link?: MockDialerLink | null
     }
 
     const invalid = describeUser(body)
@@ -4212,7 +4204,7 @@ export const handlers = [
         ctx.json(authErrorBody('only a Super Admin can give a user an email', 'auth.forbidden'))
       )
     }
-    const dialerRefused = mockDialerIdRefusal(actor, body.vicidial_user_id, null)
+    const dialerRefused = mockDialerLinkRefusal(actor, body.dialer_link, '')
     if (dialerRefused) return res(ctx.status(dialerRefused.status), ctx.json(dialerRefused.body))
 
     const knownTeamIds = new Set(MOCK_TEAMS.map((team) => team.id))
@@ -4286,8 +4278,8 @@ export const handlers = [
       team_id: teamId,
       // Whoever added them chose it, so they choose their own at first sign-in.
       must_change_password: Boolean(body.password),
-      vicidial_user_id: body.vicidial_user_id ?? null,
     }
+    if (body.dialer_link) setMockLink(created, { ...body.dialer_link, user_id: created.id })
     MOCK_USERS.push(created)
     if (!body.password) issueMockLink(created.id, 'invite')
     return res(ctx.status(201), ctx.json(userBody(created)))
@@ -4347,13 +4339,11 @@ export const handlers = [
       active?: boolean
       team_id?: string | null
       email?: string | null
-      vicidial_user_id?: string | null
+      dialer_link?: MockDialerLink | null
     }
 
-    if ('vicidial_user_id' in body) {
-      const dialerRefused = mockDialerIdRefusal(actor, body.vicidial_user_id, user.id)
-      if (dialerRefused) return res(ctx.status(dialerRefused.status), ctx.json(dialerRefused.body))
-    }
+    const dialerRefused = mockDialerLinkRefusal(actor, body.dialer_link, user.id)
+    if (dialerRefused) return res(ctx.status(dialerRefused.status), ctx.json(dialerRefused.body))
 
     if (body.roles) {
       const unknown = body.roles.filter((role) => !KNOWN_ROLES.includes(role))
@@ -4485,7 +4475,7 @@ export const handlers = [
     }
     if (body.active !== undefined) user.active = body.active
     if (typeof body.team_id === 'string') user.team_id = body.team_id
-    if ('vicidial_user_id' in body) user.vicidial_user_id = body.vicidial_user_id ?? null
+    if (body.dialer_link) setMockLink(user, { ...body.dialer_link, user_id: user.id })
 
     return res(ctx.status(200), ctx.json(userBody(user)))
   }),
@@ -6608,6 +6598,12 @@ export const handlers = [
     upload.undone_by_name = mockActor(authorization)!.name
     MOCK_UPLOAD_KEYS.delete(upload.id)
     return res(ctx.status(200), ctx.json(mockUploadItem(upload)))
+  }),
+  // The dialers and who is on them, over the same mock users (mocks/dialers.ts).
+  ...dialerHandlers({
+    actor: (authorization) => mockActor(authorization),
+    people: () => MOCK_USERS,
+    teams: () => MOCK_TEAMS,
   }),
   // VICIdial stats, over the same mock users and teams (mocks/vicidialStats.ts).
   ...vicidialStatsHandlers({

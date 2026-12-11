@@ -7,14 +7,26 @@ import { formatPercent } from '@/lib/format'
 import { agentLabel, codeLabel, statusName, type DialerAgent } from '@/lib/vicidialStats'
 
 /** The agent, with what a reader needs to know about the row beside the name. */
-export function AgentCell({ agent, partial }: { agent: DialerAgent; partial: boolean }) {
+export function AgentCell({
+  agent,
+  partial,
+  dialer,
+}: {
+  agent: DialerAgent
+  partial: boolean
+  /** Which dialer, where there is more than one. */
+  dialer: string | null
+}) {
   const unmapped = agent.user_id === null && agent.vicidial_user_id !== ''
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap">
-      {agentLabel(agent)}
-      {agent.active === false && <Badge>Inactive</Badge>}
-      {unmapped && <Badge tone="amber">Unmapped</Badge>}
-      {partial && <Badge tone="amber">Partial</Badge>}
+    <span className="inline-flex flex-col whitespace-nowrap">
+      <span className="inline-flex items-center gap-2">
+        {agentLabel(agent)}
+        {agent.active === false && <Badge>Inactive</Badge>}
+        {unmapped && <Badge tone="amber">Unmapped</Badge>}
+        {partial && <Badge tone="amber">Partial</Badge>}
+      </span>
+      {dialer && <span className="text-xs text-slate">{dialer}</span>}
     </span>
   )
 }

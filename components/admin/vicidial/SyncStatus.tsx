@@ -42,11 +42,14 @@ export function SyncChip({ state }: { state: SyncState }) {
  */
 export function SyncDialog({
   range,
+  dialer,
   syncEnabled,
   onClose,
   onQueued,
 }: {
   range: DateRange
+  /** The one the page is narrowed to; null fetches from every dialer. */
+  dialer: { id: string; name: string } | null
   syncEnabled: boolean
   onClose: () => void
   onQueued: (watch: SyncWatch) => void
@@ -58,7 +61,7 @@ export function SyncDialog({
     setBusy(true)
     setProblem(null)
     try {
-      onQueued(await withSession((token) => startSync(range, token)))
+      onQueued(await withSession((token) => startSync(range, dialer?.id ?? null, token)))
     } catch (err) {
       setProblem(syncRefusal(err))
       setBusy(false)
@@ -90,7 +93,7 @@ export function SyncDialog({
     >
       <div className="space-y-3 text-sm leading-[150%] text-body-text">
         <p>
-          Fetch {formatDayRange(range.start, range.end)} from the dialer again. It runs in the
+          Fetch {formatDayRange(range.start, range.end)} from {dialer?.name ?? 'the dialer'} again. It runs in the
           background, and the figures here update by themselves.
         </p>
         {!syncEnabled && (

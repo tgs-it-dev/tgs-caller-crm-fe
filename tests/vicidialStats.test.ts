@@ -20,7 +20,7 @@ describe('the filters in the URL', () => {
   it('reads every value it can trust and falls back on the rest', () => {
     const filters = readFilters(
       new URLSearchParams(
-        'view=closers&start=2026-11-01&end=2026-11-30&granularity=week&stage=closer&team_id=t-1&agent_id=u-9&page=2&unmapped=1'
+        'view=closers&start=2026-11-01&end=2026-11-30&granularity=week&stage=closer&dialer=d-1&team_id=t-1&agent_id=u-9&page=2&unmapped=1'
       ),
       NOW
     )
@@ -30,6 +30,7 @@ describe('the filters in the URL', () => {
       end: '2026-11-30',
       granularity: 'week',
       stage: 'closer',
+      dialerId: 'd-1',
       teamId: 't-1',
       agentId: 'u-9',
       includeUnmapped: true,
@@ -46,6 +47,7 @@ describe('the filters in the URL', () => {
       end: '2026-12-10',
       granularity: 'month',
       stage: 'fronter',
+      dialerId: null,
       teamId: null,
       agentId: null,
       includeUnmapped: false,
@@ -56,9 +58,9 @@ describe('the filters in the URL', () => {
   it('builds the query each read sends', () => {
     const base = readFilters(new URLSearchParams('start=2026-11-16&end=2026-11-18'), NOW)
     expect(statsQuery(base).toString()).toBe('start=2026-11-16&end=2026-11-18&granularity=month')
-    const narrowed = { ...base, teamId: 't-1', agentId: 'u-9', includeUnmapped: true }
+    const narrowed = { ...base, dialerId: 'd-1', teamId: 't-1', agentId: 'u-9', includeUnmapped: true }
     expect(statsQuery(narrowed, { scope: 'closer' }).toString()).toBe(
-      'start=2026-11-16&end=2026-11-18&granularity=month&scope=closer&team_id=t-1&user_id=u-9&include_unmapped=true'
+      'start=2026-11-16&end=2026-11-18&granularity=month&scope=closer&dialer_id=d-1&team_id=t-1&user_id=u-9&include_unmapped=true'
     )
   })
 
@@ -105,8 +107,11 @@ describe('following a sync', () => {
   const range = { start: '2026-11-16', end: '2026-11-19' }
   const T0 = Date.parse('2026-12-10T15:00:00Z')
   const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString()
+  // One request's whole range unless `over` says otherwise; its id is the run's.
   const run = (id: string, status: SyncRun['status'], over: Partial<SyncRun> = {}): SyncRun => ({
     id,
+    dialer_id: 'east',
+    request: { id, ...range, requested_at: at(0) },
     function: 'sync_vicidial_stats_range',
     window_start: range.start,
     window_end: range.end,
@@ -124,6 +129,7 @@ describe('following a sync', () => {
     last_synced_at: null,
     failed_runs_24h: 0,
     days: turns.map((seconds, index) => ({
+      dialer_id: 'east',
       stat_date: `2026-11-${16 + index}`,
       status: 'ok',
       attempts: 1,
@@ -136,14 +142,23 @@ describe('following a sync', () => {
     limit: 20,
     offset: 0,
   })
-  const watch = { range, after: 'old', since: T0 }
+  const watch = { range, since: T0, dialers: { east: 'old' } }
   const MIN = 60
-  const cron = run('cron', 'running', { function: 'sync_vicidial_stats' })
+  const cron = run('cron', 'running', { function: 'sync_vicidial_stats', request: null })
+  const part = (id: string, status: SyncRun['status'], from: string, to: string, request = 'new') =>
+    run(id, status, { window_start: from, window_end: to, request: { id: request, ...range, requested_at: at(0) } })
 
   it('says what each answer means', () => {
     const cases: [string, SyncStatus, number, unknown][] = [
       ['the last sync is not this one', status([run('old', 'ok')]), 5, { state: 'starting' }],
       ['another sync has the turn', status([cron, run('old', 'ok')]), 5, { state: 'waiting' }],
+      ['it waits its turn, however long that takes', status([cron, run('old', 'ok')]), 20 * MIN, { state: 'waiting' }],
+      [
+        'its turn has only just come',
+        status([run('cron', 'ok', { ...cron, status: 'ok', finished_at: at(19 * MIN) }), run('old', 'ok')]),
+        20 * MIN,
+        { state: 'starting' },
+      ],
       ['it never started', status([run('old', 'ok')]), 8 * MIN, { state: 'lost' }],
       [
         'one day in, too soon for an estimate, and an earlier sync counts for nothing',
@@ -161,9 +176,33 @@ describe('following a sync', () => {
       ['it finished', status([run('new', 'ok')]), 60, { state: 'done' }],
       ['some days did not', status([run('new', 'partial')]), 60, { state: 'partial' }],
       ['none did', status([run('new', 'failed')]), 60, { state: 'failed' }],
+      [
+        'the newest days are in and the rest are next',
+        status([part('p1', 'ok', '2026-11-18', '2026-11-19')], [-90, -90, 10, 0]),
+        25,
+        { state: 'running', done: 2, total: 4, secondsLeft: 20 },
+      ],
+      [
+        'the last of the pieces is in',
+        status([part('p2', 'ok', '2026-11-16', '2026-11-17'), part('p1', 'ok', '2026-11-18', '2026-11-19')]),
+        60,
+        { state: 'done' },
+      ],
+      [
+        'a later piece failed, which ends it',
+        status([part('p2', 'failed', '2026-11-16', '2026-11-17'), part('p1', 'ok', '2026-11-18', '2026-11-19')]),
+        60,
+        { state: 'partial' },
+      ],
+      [
+        "another dialer's run says nothing about this one",
+        status([run('new', 'ok', { dialer_id: 'west' }), run('old', 'ok')]),
+        5,
+        { state: 'starting' },
+      ],
     ]
     for (const [name, answer, seconds, expected] of cases) {
-      expect(syncProgress(answer, watch, T0 + seconds * 1000), name).toEqual(expected)
+      expect(syncProgress(answer, watch, T0 + seconds * 1000).east, name).toEqual(expected)
     }
   })
 
