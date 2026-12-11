@@ -385,6 +385,93 @@ export function periodLabel(range: DateRange): string {
   return `${formatDayRange(range.start, range.end)}, dialer time`
 }
 
+// Following a sync. The server runs it in the background and saves each day as
+// it finishes, so how far it has got is read from the runs and days it reports.
+
+const MANUAL_SYNC = 'sync_vicidial_stats_range'
+const MINUTE = 60 * 1000
+/** A queued sync tries for about five minutes to get its turn, then gives up. */
+const NEVER_STARTED_AFTER = 7 * MINUTE
+/** The server stops a sync at two hours; one still "running" later was cut off. */
+const CUT_OFF_AFTER = 135 * MINUTE
+
+/** A sync to follow: its dates, the run that was newest before it, and when we began. */
+export type SyncWatch = { range: DateRange; after: string | null; since: number }
+
+export type SyncProgress =
+  | { state: 'starting' | 'waiting' | 'done' | 'partial' | 'failed' | 'lost' }
+  | { state: 'running'; done: number; total: number; secondsLeft: number | null }
+
+const cutOff = (run: SyncRun, now: number) => now - Date.parse(run.started_at) > CUT_OFF_AFTER
+
+/** The newest Sync now run for exactly these dates. The API lists newest first. */
+function newestManual(status: SyncStatus, range: DateRange): SyncRun | undefined {
+  return status.runs.find(
+    (run) =>
+      run.function === MANUAL_SYNC && run.window_start === range.start && run.window_end === range.end
+  )
+}
+
+/**
+ * Queues a sync and says how to follow it. The runs are read first, so the new
+ * one is told from the last by its id and never by this browser's clock. One
+ * already running (somebody else asked for the same dates) is simply followed.
+ */
+export async function startSync(range: DateRange, token: string): Promise<SyncWatch> {
+  const newest = newestManual(await fetchSyncRuns(range, token), range)
+  await triggerSync(range, token)
+  return { range, after: newest && newest.status !== 'running' ? newest.id : null, since: Date.now() }
+}
+
+/** A Sync now already going that overlaps these dates, to pick up on opening the page. */
+export function runningSync(status: SyncStatus, range: DateRange, now: number): SyncWatch | null {
+  const run = status.runs.find(
+    (each) =>
+      each.function === MANUAL_SYNC &&
+      each.status === 'running' &&
+      !cutOff(each, now) &&
+      each.window_start <= range.end &&
+      each.window_end >= range.start
+  )
+  return run ? { range: { start: run.window_start, end: run.window_end }, after: null, since: now } : null
+}
+
+/** How far a followed sync has got. `status` must cover the sync's own dates. */
+export function syncProgress(status: SyncStatus, watch: SyncWatch, now: number): SyncProgress {
+  const newest = newestManual(status, watch.range)
+  const run = newest && newest.id !== watch.after ? newest : null
+  if (!run) {
+    if (now - watch.since > NEVER_STARTED_AFTER) return { state: 'lost' }
+    const busy = status.runs.some((each) => each.status === 'running' && !cutOff(each, now))
+    return { state: busy ? 'waiting' : 'starting' }
+  }
+  if (run.status === 'ok') return { state: 'done' }
+  if (run.status !== 'running') return { state: run.status }
+  if (cutOff(run, now)) return { state: 'lost' }
+
+  const began = Date.parse(run.started_at)
+  const attempts = status.days
+    .filter((day) => day.stat_date >= watch.range.start && day.stat_date <= watch.range.end)
+    .map((day) => (day.last_attempt_at ? Date.parse(day.last_attempt_at) : 0))
+    .filter((at) => at >= began)
+  const total = rangeDays(watch.range)
+  // A day's time is when its turn came, so the latest of N days marks N - 1 finished ones.
+  const perDay = attempts.length > 1 ? (Math.max(...attempts) - began) / (attempts.length - 1) : null
+  return {
+    state: 'running',
+    done: attempts.length,
+    total,
+    secondsLeft: perDay === null ? null : Math.round((perDay * (total - attempts.length)) / 1000),
+  }
+}
+
+/** "about 2 minutes left", only ever an estimate. */
+export function timeLeft(seconds: number): string {
+  if (seconds < 60) return 'less than a minute left'
+  const minutes = Math.round(seconds / 60)
+  return `about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} left`
+}
+
 /**
  * What a failed read means for the page. Each is drawn
  * differently, so "not set up" never looks like "nothing happened".

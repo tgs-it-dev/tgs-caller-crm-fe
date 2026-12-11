@@ -7,7 +7,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { formatInstant, formatDayRange } from '@/lib/format'
 import type { DateRange } from '@/lib/reporting'
 import { withSession } from '@/lib/session'
-import { syncRefusal, triggerSync, type SyncStatus } from '@/lib/vicidialStats'
+import { startSync, syncRefusal, type SyncStatus, type SyncWatch } from '@/lib/vicidialStats'
 
 export type SyncState =
   | { status: 'loading' }
@@ -49,7 +49,7 @@ export function SyncDialog({
   range: DateRange
   syncEnabled: boolean
   onClose: () => void
-  onQueued: () => void
+  onQueued: (watch: SyncWatch) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -58,8 +58,7 @@ export function SyncDialog({
     setBusy(true)
     setProblem(null)
     try {
-      await withSession((token) => triggerSync(range, token))
-      onQueued()
+      onQueued(await withSession((token) => startSync(range, token)))
     } catch (err) {
       setProblem(syncRefusal(err))
       setBusy(false)
@@ -92,7 +91,7 @@ export function SyncDialog({
       <div className="space-y-3 text-sm leading-[150%] text-body-text">
         <p>
           Fetch {formatDayRange(range.start, range.end)} from the dialer again. It runs in the
-          background, and the figures here update once it finishes.
+          background, and the figures here update by themselves.
         </p>
         {!syncEnabled && (
           <p role="alert" className="text-status-red">

@@ -21,7 +21,8 @@ import {
 //
 // Two states need a switch, kept in this browser's localStorage under
 // `mock_vicidial`: "unconfigured" (every route 503) and "sync_off" (sync
-// disabled, so Sync now answers 409).
+// disabled, so Sync now answers 409). Sync now runs for real time here: a day
+// every second or so, at most 20 seconds in all.
 
 type Actor = { id: string; roles: Role[]; team_id: string | null }
 type Person = {
@@ -147,6 +148,9 @@ type Ready = Scope & { start: string; end: string; granularity: Granularity; tod
 const refuse = (status: number, detail: string, code: string): Refused => ({ ok: false, status, body: body(detail, code) })
 
 export function vicidialStatsHandlers(ctx: VicidialMockContext) {
+  // The last Sync now asked for, which the sync-runs answer plays out.
+  let job: { id: string; start: string; end: string; began: number; takes: number } | null = null
+
   /** The caller, refused as the API refuses, or the scope they may read. */
   function gate(authorization: string | null, url: URL, needSync = false): Refused | Scope {
     const actor = ctx.actor(authorization)
@@ -238,7 +242,7 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
       stat_date_basis: 'dialer_server_tz',
       source: 'vicidial_api',
       data_complete: days(start, end).every((day) => dayState(day, today) === 'ok'),
-      last_synced_at: new Date(Date.now() - 7 * 60 * 1000).toISOString(),
+      last_synced_at: new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString(),
     }
   }
 
@@ -431,7 +435,19 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
       const today = dialerToday()
       const end = req.url.searchParams.get('end') ?? today
       const start = req.url.searchParams.get('start') ?? shift(end, -13)
-      const finished = new Date(Date.now() - 7 * 60 * 1000).toISOString()
+      // On the quarter hour, as the real one is, so it only changes when a sync happens.
+      const quarter = 15 * 60 * 1000
+      const scheduled = Math.floor(Date.now() / quarter) * quarter
+      const asked = job ? days(job.start, job.end) : []
+      const over = job !== null && Date.now() >= job.began + job.takes
+      const reached = job ? Math.min(asked.length, Math.max(0, Math.ceil(((Date.now() - job.began) / job.takes) * asked.length))) : 0
+      const finished = new Date(job && over ? Math.max(scheduled, job.began + job.takes) : scheduled).toISOString()
+      const turnOf = (day: string): string => {
+        const at = asked.indexOf(day)
+        return job && at >= 0 && at < reached
+          ? new Date(job.began + (job.takes / asked.length) * at).toISOString()
+          : new Date(scheduled).toISOString()
+      }
       const status: SyncStatus = {
         sync_enabled: mode() !== 'sync_off',
         last_synced_at: finished,
@@ -444,10 +460,31 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
             status: state as 'ok' | 'partial' | 'failed',
             attempts: state === 'ok' ? 1 : 3,
             error_code: state === 'failed' ? 'stats.vicidial.sync_failed' : null,
-            last_attempt_at: finished,
-            last_success_at: state === 'failed' ? null : finished,
+            last_attempt_at: turnOf(day),
+            last_success_at: state === 'failed' ? null : turnOf(day),
           })),
         runs: [
+          // It takes a moment to start, as a queued job does.
+          ...(job && Date.now() >= job.began
+            ? [
+                {
+                  id: job.id,
+                  function: 'sync_vicidial_stats_range',
+                  window_start: job.start,
+                  window_end: job.end,
+                  status: !over
+                    ? ('running' as const)
+                    : asked.every((day) => dayState(day, today) === 'ok')
+                      ? ('ok' as const)
+                      : ('partial' as const),
+                  rows_written: over ? 42 : 0,
+                  error_code: null,
+                  dialer_version: '2.14-205',
+                  started_at: new Date(job.began).toISOString(),
+                  finished_at: over ? new Date(job.began + job.takes).toISOString() : null,
+                },
+              ]
+            : []),
           {
             id: 'run-2',
             function: 'sync_vicidial_stats',
@@ -457,8 +494,8 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
             rows_written: 42,
             error_code: null,
             dialer_version: '2.14-205',
-            started_at: new Date(Date.now() - 8 * 60 * 1000).toISOString(),
-            finished_at: finished,
+            started_at: new Date(scheduled - 60 * 1000).toISOString(),
+            finished_at: new Date(scheduled).toISOString(),
           },
           {
             id: 'run-1',
@@ -493,6 +530,8 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
       if (rangeDays({ start, end }) > MAX_RANGE_DAYS) {
         return res(ctx2.status(422), ctx2.json(body(`at most ${MAX_RANGE_DAYS} days`, 'stats.vicidial.range_too_large')))
       }
+      const began = Date.now() + 1500
+      job = { id: `asked-${began}`, start, end, began, takes: Math.min(20_000, rangeDays({ start, end }) * 1000) }
       return res(ctx2.status(202), ctx2.json({ job_id: `vicidial-sync:${start}:${end}`, start, end }))
     }),
   ]

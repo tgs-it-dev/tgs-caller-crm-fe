@@ -590,16 +590,25 @@ then they become `components['schemas'][...]`.
   Super Admin with "Show unmapped") and, in the Day view, Partial badges; a
   partial week or month is said once, in the banner. Calls no agent took show
   there as "No agent".
-- **Sync now** confirms the range in a dialog, sends one `POST`, never retries,
-  and refreshes the sync chip. The chip shows the last sync in the viewer's zone,
-  failed runs in 24 hours, and "Sync off".
-- **No polling.** Coming back to the tab reloads only figures older than 15
-  minutes; a newer request aborts an older one.
+- **Sync now** confirms the range in a dialog and sends one `POST`, never retried.
+  The chip shows the last sync in the viewer's zone, failed runs in 24 hours, and
+  "Sync off".
+- **A sync is followed to its end** (`startSync` and `syncProgress` in
+  `lib/vicidialStats.ts`, drawn by `SyncProgress`). The server saves each day as it
+  finishes, so `GET sync-runs`, read every 3 seconds, says how many are done, and
+  the figures reload as they arrive. The new run is told from the last one by its
+  id, never by this browser's clock. It keeps its own dates if the page's change,
+  and is picked up again on coming back. Times left are estimates.
+- **The page keeps itself up to date.** Otherwise it reads `sync-runs` once a
+  minute, only while the tab shows, and reloads the figures after a sync it didn't
+  start. Those reads are of our own server and never reach the dialer. A newer
+  request aborts an older one, and a quiet reload that fails leaves the figures.
 - **Mocks** are `mocks/vicidialStats.ts`, over the mock users (dialer IDs 1001 to
   1006) and teams: Sundays have no calls, the 4th, 13th, 22nd and 31st are
   partial, the 3rd of last month failed (pick a range over it for the 502), and
   dialer user 1009 is unmapped. `localStorage.mock_vicidial` set to
-  `unconfigured` or `sync_off` shows those states.
+  `unconfigured` or `sync_off` shows those states, and Sync now plays out a sync,
+  a day a second.
 - **Tests:** `npm test` runs Vitest (`tests/`): the permission map, the filters
   and query, the status folding, and the screen against MSW's Node server. On
   Windows, run it from a path with a capital drive letter (`D:\...`): from a

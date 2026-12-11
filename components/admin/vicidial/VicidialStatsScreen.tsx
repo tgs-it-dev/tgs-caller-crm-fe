@@ -7,6 +7,7 @@ import { ClosersView } from '@/components/admin/vicidial/ClosersView'
 import { ConversionView } from '@/components/admin/vicidial/ConversionView'
 import { DispositionsView } from '@/components/admin/vicidial/DispositionsView'
 import { Notice } from '@/components/admin/vicidial/parts'
+import { SyncProgress } from '@/components/admin/vicidial/SyncProgress'
 import { SyncChip, SyncDialog, type SyncState } from '@/components/admin/vicidial/SyncStatus'
 import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
 import { Button } from '@/components/ui/Button'
@@ -16,6 +17,7 @@ import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
 import { isSuperAdmin } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
+import type { DateRange } from '@/lib/reporting'
 import { waitForMocking } from '@/lib/mockReady'
 import { can } from '@/lib/permissions'
 import { withSession } from '@/lib/session'
@@ -35,11 +37,16 @@ import {
   problemOf,
   rangeProblem,
   readFilters,
+  runningSync,
+  syncProgress,
   type CloserReport,
   type ConversionReport,
   type DispositionsReport,
   type StatsFilters,
   type StatsProblem,
+  type SyncProgress as Progress,
+  type SyncStatus,
+  type SyncWatch,
 } from '@/lib/vicidialStats'
 
 type Loaded =
@@ -52,8 +59,13 @@ type LoadState =
   | { status: 'failed'; problem: StatsProblem }
   | { status: 'ready'; loaded: Loaded }
 
-// The data changes every 15 minutes, so coming back to the tab reloads it no sooner.
-const STALE_AFTER_MS = 15 * 60 * 1000
+// How often the sync's state is read, only while the tab is showing. It comes
+// from our own server's tables and never reaches the dialer.
+const POLL_MS = 60 * 1000
+const POLL_SYNCING_MS = 3 * 1000
+// While a sync runs, the figures reload as days arrive, but no more often than this.
+const RELOAD_EVERY_MS = 10 * 1000
+const DONE_SHOWS_MS = 5 * 1000
 
 /** Loading again, keeping what was shown so the table doesn't blink away. */
 function reloading(load: LoadState): LoadState {
@@ -110,12 +122,17 @@ export function VicidialStatsScreen() {
   const [serverIssue, setServerIssue] = useState<string | null>(null)
   const [sync, setSync] = useState<SyncState>({ status: 'loading' })
   const [syncing, setSyncing] = useState(false)
-  const [queuedNote, setQueuedNote] = useState(false)
+  // The sync being followed, and what to say about it; the last word outlives the sync.
+  const [watch, setWatch] = useState<SyncWatch | null>(null)
+  const [progress, setProgress] = useState<{ range: DateRange; now: Progress } | null>(null)
   const [teams, setTeams] = useState<Team[]>([])
   const [users, setUsers] = useState<User[]>([])
   const [reload, setReload] = useState(0)
   const [syncReload, setSyncReload] = useState(0)
-  const fetchedAt = useRef(0)
+  // The last sync the figures on screen include; undefined until it is first read.
+  const syncedAt = useRef<string | null | undefined>(undefined)
+  const daysSeen = useRef(0)
+  const reloadedAt = useRef(0)
   // Set when a read finds the dialer unconfigured, so the next good read refreshes the chip.
   const chipUnconfigured = useRef(false)
 
@@ -162,7 +179,6 @@ export function VicidialStatsScreen() {
     waitForMocking()
       .then(() => withSession((token) => load(filters, token, controller.signal)))
       .then((loaded) => {
-        fetchedAt.current = Date.now()
         setState({ status: 'ready', loaded })
         if (chipUnconfigured.current) {
           chipUnconfigured.current = false
@@ -184,7 +200,10 @@ export function VicidialStatsScreen() {
           )
           return
         }
-        setState({ status: 'failed', problem })
+        // A quiet reload that failed on its way leaves good figures where they are.
+        setState((current) =>
+          problem.kind === 'other' && current.status === 'ready' ? current : { status: 'failed', problem }
+        )
         // The figures and the chip read the same switch: say it once, in both places.
         if (problem.kind === 'unconfigured') {
           chipUnconfigured.current = true
@@ -195,30 +214,82 @@ export function VicidialStatsScreen() {
   }, [filters, rangeIssue, reload])
 
   useEffect(() => {
-    if (rangeIssue) return
+    if (rangeIssue && !watch) return
     const controller = new AbortController()
-    waitForMocking()
-      .then(() => withSession((token) => fetchSyncRuns(range, token, controller.signal)))
-      .then((status) => setSync({ status: 'ready', sync: status }))
-      .catch((err) => {
-        if (controller.signal.aborted) return
-        setSync(problemOf(err).kind === 'unconfigured' ? { status: 'unconfigured' } : { status: 'error' })
-      })
-    return () => controller.abort()
-  }, [range, rangeIssue, syncReload])
+    let timer: ReturnType<typeof setTimeout> | undefined
 
-  // No polling: coming back to the tab reloads only figures that have gone stale.
-  useEffect(() => {
-    const onFocus = () => {
-      if (fetchedAt.current && Date.now() - fetchedAt.current > STALE_AFTER_MS) {
-        setState(reloading)
-        setReload((n) => n + 1)
-        setSyncReload((n) => n + 1)
-      }
+    function reloadFigures() {
+      reloadedAt.current = Date.now()
+      setReload((n) => n + 1)
     }
-    window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
-  }, [])
+
+    function onStatus(status: SyncStatus) {
+      setSync({ status: 'ready', sync: status })
+      const now = Date.now()
+      if (!watch) {
+        const going = runningSync(status, range, now)
+        if (going) {
+          daysSeen.current = 0
+          setWatch(going)
+          return
+        }
+        // Undefined the first time, when the figures are being read anyway.
+        const fresh = syncedAt.current !== undefined && syncedAt.current !== status.last_synced_at
+        syncedAt.current = status.last_synced_at
+        if (fresh) reloadFigures()
+        return
+      }
+      const next = syncProgress(status, watch, now)
+      setProgress({ range: watch.range, now: next })
+      if (next.state === 'starting' || next.state === 'waiting') return
+      if (next.state === 'running') {
+        if (next.done > daysSeen.current && now - reloadedAt.current >= RELOAD_EVERY_MS) {
+          daysSeen.current = next.done
+          reloadFigures()
+        }
+        return
+      }
+      syncedAt.current = status.last_synced_at
+      reloadFigures()
+      setWatch(null)
+    }
+
+    function poll() {
+      clearTimeout(timer)
+      if (document.hidden) return
+      waitForMocking()
+        .then(() => withSession((token) => fetchSyncRuns(watch?.range ?? range, token, controller.signal)))
+        .then((status) => {
+          if (!controller.signal.aborted) onStatus(status)
+        })
+        .catch((err) => {
+          if (controller.signal.aborted) return
+          if (problemOf(err).kind === 'unconfigured') setSync({ status: 'unconfigured' })
+          // One missed read among many says nothing new, so what's shown stays.
+          else setSync((current) => (current.status === 'ready' ? current : { status: 'error' }))
+        })
+        .finally(() => {
+          if (controller.signal.aborted) return
+          clearTimeout(timer)
+          timer = setTimeout(poll, watch ? POLL_SYNCING_MS : POLL_MS)
+        })
+    }
+
+    poll()
+    // A hidden tab stops asking; showing it again asks at once.
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', poll)
+    }
+  }, [range, rangeIssue, syncReload, watch])
+
+  useEffect(() => {
+    if (progress?.now.state !== 'done') return
+    const timer = setTimeout(() => setProgress(null), DONE_SHOWS_MS)
+    return () => clearTimeout(timer)
+  }, [progress])
 
   const shown =
     state.status === 'ready' ? state.loaded : state.status === 'loading' ? state.previous : null
@@ -235,6 +306,11 @@ export function VicidialStatsScreen() {
     offset: filters.page * PAGE_SIZE,
     onOffsetChange: (offset: number) => update({ page: String(Math.floor(offset / PAGE_SIZE)) }, true),
   })
+  // The sync's own note already says these dates are incomplete: once is enough.
+  const saidPartial =
+    progress?.now.state === 'partial' &&
+    progress.range.start === range.start &&
+    progress.range.end === range.end
   // Nothing is in flight while the range is refused, so nothing is dimmed for it.
   const busy = state.status === 'loading' && !rangeIssue
 
@@ -249,14 +325,13 @@ export function VicidialStatsScreen() {
               <Button
                 size="small"
                 onClick={() => {
-                  setQueuedNote(false)
                   setSyncing(true)
                   // Whether syncing is on can change on the server: ask again before offering it.
                   setSyncReload((n) => n + 1)
                 }}
-                disabled={Boolean(rangeIssue) || sync.status === 'unconfigured'}
+                disabled={Boolean(rangeIssue) || sync.status === 'unconfigured' || watch !== null}
               >
-                Sync now
+                {watch ? 'Syncing…' : 'Sync now'}
               </Button>
             </div>
           )}
@@ -338,10 +413,8 @@ export function VicidialStatsScreen() {
           )}
         </section>
 
-        {queuedNote && (
-          <Notice tone="info" title="Sync queued.">
-            The figures here update once it finishes.
-          </Notice>
+        {progress && (
+          <SyncProgress range={progress.range} progress={progress.now} onDismiss={() => setProgress(null)} />
         )}
 
         {state.status === 'failed' && <ProblemNotice problem={state.problem} lastSynced={lastSynced} />}
@@ -352,7 +425,7 @@ export function VicidialStatsScreen() {
           </p>
         )}
 
-        {shown && !shown.report.meta.data_complete && (
+        {shown && !shown.report.meta.data_complete && !saidPartial && (
           <Notice tone="warning" title="Data may be incomplete for part of this range.">
             {lastSynced
               ? `Last successful sync: ${formatInstant(lastSynced)}.`
@@ -374,10 +447,11 @@ export function VicidialStatsScreen() {
           range={range}
           syncEnabled={sync.status !== 'ready' || sync.sync.sync_enabled}
           onClose={() => setSyncing(false)}
-          onQueued={() => {
+          onQueued={(queued) => {
             setSyncing(false)
-            setQueuedNote(true)
-            setSyncReload((n) => n + 1)
+            daysSeen.current = 0
+            setProgress({ range: queued.range, now: { state: 'starting' } })
+            setWatch(queued)
           }}
         />
       )}

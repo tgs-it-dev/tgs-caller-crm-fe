@@ -4,7 +4,7 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VicidialStatsScreen } from '@/components/admin/vicidial/VicidialStatsScreen'
 import { ACCESS_TOKEN_KEY, type Role } from '@/lib/auth'
-import type { DispositionsReport, StatsMeta, SyncStatus } from '@/lib/vicidialStats'
+import type { DispositionsReport, StatsMeta, SyncRun, SyncStatus } from '@/lib/vicidialStats'
 
 // The page under the real screen code, the API answered by MSW. Next's router
 // and the signed-in user are the only stand-ins.
@@ -100,6 +100,12 @@ const server = setupServer(
   json(200, REPORT)
 )
 
+/** The tab, hidden or showing, as the browser reports it. */
+function hide(hidden: boolean) {
+  Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterAll(() => server.close())
 beforeEach(() => {
@@ -109,6 +115,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
+  hide(false)
   server.resetHandlers()
 })
 
@@ -219,5 +227,96 @@ describe('the VICIdial stats page', () => {
     render(<VicidialStatsScreen />)
     expect((await screen.findByText(/start date is after the end date/)).getAttribute('role')).toBe('alert')
     expect(asked).toBe(false)
+  })
+
+  it('follows a sync it started, and shows the new figures without a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const began = new Date().toISOString()
+    let stage: 'before' | 'queued' | 'running' | 'ok' = 'before'
+    const run = (id: string, status: SyncRun['status'], started_at: string): SyncRun => ({
+      id,
+      function: 'sync_vicidial_stats_range',
+      window_start: '2026-11-16',
+      window_end: '2026-11-18',
+      status,
+      rows_written: 0,
+      error_code: null,
+      dialer_version: null,
+      started_at,
+      finished_at: null,
+    })
+    // A finished sync of the same dates: it must not be taken for the new one.
+    const old = run('old', 'ok', '2026-12-01T00:00:00Z')
+    server.use(
+      rest.post(`${STATS}/sync`, (_req, res, ctx) => {
+        stage = 'queued'
+        return res(ctx.status(202), ctx.json({ job_id: 'j', start: '2026-11-16', end: '2026-11-18' }))
+      }),
+      rest.get(`${STATS}/sync-runs`, (_req, res, ctx) =>
+        res(
+          ctx.json({
+            ...SYNC,
+            runs: stage === 'running' || stage === 'ok' ? [run('new', stage, began), old] : [old],
+            days: [
+              {
+                stat_date: '2026-11-16',
+                status: 'ok',
+                attempts: 1,
+                error_code: null,
+                last_attempt_at: stage === 'running' || stage === 'ok' ? began : '2026-12-01T00:00:00Z',
+                last_success_at: null,
+              },
+            ],
+          })
+        )
+      )
+    )
+
+    render(<VicidialStatsScreen />)
+    await screen.findByText('Fiona Fronter')
+    act(() => screen.getByRole('button', { name: 'Sync now' }).click())
+    await act(async () => (await screen.findByRole('button', { name: /^Sync Nov 16/ })).click())
+    expect(await screen.findByRole('heading', { name: /^Syncing Nov 16/ })).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Syncing…' }) as HTMLButtonElement).disabled).toBe(true)
+    await act(() => vi.advanceTimersByTimeAsync(3100))
+    expect(screen.queryByRole('progressbar')).toBeNull()
+
+    stage = 'running'
+    await act(() => vi.advanceTimersByTimeAsync(3100))
+    expect((await screen.findByRole('progressbar')).getAttribute('aria-valuetext')).toBe('1 of 3 days')
+
+    server.use(json(200, { ...REPORT, items: [{ ...REPORT.items[0], calls: 77 }], total: 1 }))
+    stage = 'ok'
+    await act(() => vi.advanceTimersByTimeAsync(3100))
+    expect(await screen.findByText('77')).toBeTruthy()
+    expect(screen.getByText('Sync finished.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sync now' })).toBeTruthy()
+    await act(() => vi.advanceTimersByTimeAsync(6000))
+    expect(screen.queryByText('Sync finished.')).toBeNull()
+  })
+
+  it('picks up the server\'s own syncs, and asks nothing while the tab is hidden', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let asked = 0
+    let last = SYNC.last_synced_at
+    server.use(
+      rest.get(`${STATS}/sync-runs`, (_req, res, ctx) => {
+        asked += 1
+        return res(ctx.json({ ...SYNC, last_synced_at: last }))
+      })
+    )
+    render(<VicidialStatsScreen />)
+    await screen.findByText('Fiona Fronter')
+    await vi.waitFor(() => expect(asked).toBe(1))
+
+    act(() => hide(true))
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000))
+    expect(asked).toBe(1)
+
+    last = '2026-12-10T13:46:02Z'
+    server.use(json(200, { ...REPORT, items: [{ ...REPORT.items[0], calls: 88 }], total: 1 }))
+    act(() => hide(false))
+    expect(await screen.findByText('88')).toBeTruthy()
+    expect(asked).toBe(2)
   })
 })
