@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { rest } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -101,6 +101,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   server.resetHandlers()
 })
 
@@ -115,6 +116,48 @@ describe('the Dialers page', () => {
     expect(alert?.textContent).toMatch(/ViciWhite/)
     expect(alert?.textContent).toContain('203.0.113.10')
     expect(screen.queryByText('East dialer is not connected.')).toBeNull()
+  })
+
+  it('syncs a dialer that answers again, and shows it connected without a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let works = false
+    const down = { ...WEST, history_from: '2026-11-12' }
+    server.use(
+      record('post', '/admin/dialers/test', WORKS),
+      rest.post('/admin/vicidial/stats/sync', async (req, res, ctx) => {
+        sent.push(await req.json())
+        works = true
+        return res(ctx.status(202), ctx.json({ jobs: [] }))
+      }),
+      rest.get('/admin/dialers', (_req, res, ctx) =>
+        res(
+          ctx.json({
+            server_ip: null,
+            items: [works ? { ...down, connection: 'ok', error_code: null } : down],
+          })
+        )
+      )
+    )
+    render(<DialersScreen />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Test again' }))
+    expect(await screen.findByText('Its calls are coming in now. This page updates by itself.')).toBeTruthy()
+    // None ever came in, so it asks for every day it should have.
+    expect(sent[1]).toMatchObject({ start: '2026-11-12', dialer_id: 'west' })
+    await act(() => vi.advanceTimersByTimeAsync(15_100))
+    expect(await screen.findByText('Connected')).toBeTruthy()
+    expect(screen.queryByText(/answers again/)).toBeNull()
+  })
+
+  it('tells a sync service without the key from a dialer that is down', async () => {
+    const down = { ...WEST, error_code: 'dialers.password_unreadable' }
+    server.use(
+      record('post', '/admin/dialers/test', WORKS),
+      record('post', '/admin/vicidial/stats/sync', { jobs: [] }),
+      rest.get('/admin/dialers', (_req, res, ctx) => res(ctx.json({ server_ip: null, items: [down] })))
+    )
+    render(<DialersScreen />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Test again' }))
+    expect(await screen.findByText(/needs to restart the sync service/)).toBeTruthy()
   })
 
   it('links somebody new at once, and asks why before changing an ID', async () => {
@@ -154,6 +197,62 @@ describe('the Dialers page', () => {
             },
           ],
         },
+      ])
+    )
+  })
+
+  it('offers the IDs seen on the dialer, says whose the taken ones are, and takes any other typed', async () => {
+    const known = (id: string, calls: number, user: string | null) => ({
+      vicidial_user_id: id,
+      calls,
+      last_active: null,
+      user_id: user,
+      ignored: id === '1099',
+    })
+    server.use(
+      rest.get('/auth/users', (_req, res, ctx) =>
+        res(ctx.json({ items: [{ id: 'u-ann', name: 'Ann', active: true, roles: [] }], total: 1 }))
+      ),
+      rest.get('/admin/dialers/:id/ids', (_req, res, ctx) =>
+        res(
+          ctx.json({
+            items: [known('1001', 10, 'u-ann'), known('1002', 5, null), known('1003', 0, null), known('1099', 9, null)],
+          })
+        )
+      )
+    )
+    render(<DialersScreen />)
+    await screen.findByText('Bob')
+    type("Bob's dialer", 'east')
+    const box = screen.getByLabelText("Bob's dialer user ID")
+    const list = async () =>
+      (await screen.findAllByRole('option'))
+        .filter((option) => option.closest('[role="listbox"]'))
+        .map((option) => `${option.textContent}${option.getAttribute('aria-disabled') === 'true' ? ' (off)' : ''}`)
+    fireEvent.mouseDown(box)
+    await waitFor(async () =>
+      expect(await list()).toEqual([
+        '10025 calls in 30 days',
+        '1003No calls in 30 days',
+        '1001Taken by Ann (off)',
+      ])
+    )
+    type("Bob's dialer user ID", '1004')
+    expect(await list()).toEqual(['1004Use this ID'])
+    fireEvent.click(screen.getByText('Use this ID'))
+    expect((box as HTMLInputElement).value).toBe('1004')
+
+    // One just chosen for somebody else, not saved yet, is taken too.
+    type("Bob's dialer user ID", '1002')
+    fireEvent.blur(box)
+    fireEvent.mouseDown(screen.getByLabelText("Ann's dialer user ID"))
+    type("Ann's dialer user ID", '100')
+    await waitFor(async () =>
+      expect(await list()).toEqual([
+        '100110 calls in 30 days',
+        '1003No calls in 30 days',
+        '1002Taken by Bob (off)',
+        '100Use this ID',
       ])
     )
   })

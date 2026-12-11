@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useId, useMemo, useState } from 'react'
-import { IdSuggestions, ReasonFields, answered, linkProblem, noAnswer } from '@/components/admin/dialers/parts'
+import { useEffect, useMemo, useState } from 'react'
+import { DialerIdBox } from '@/components/admin/dialers/DialerIdBox'
+import { ReasonFields, answered, linkProblem, noAnswer } from '@/components/admin/dialers/parts'
 import { UploadListDialog } from '@/components/admin/dialers/UploadListDialog'
 import { Alert } from '@/components/ui/Alert'
 import { Badge } from '@/components/ui/Badge'
@@ -26,6 +27,7 @@ import {
 import { waitForMocking } from '@/lib/mockReady'
 import { withSession } from '@/lib/session'
 import type { Team } from '@/lib/teams'
+import type { User } from '@/lib/users'
 
 const SEARCH_WAITS_MS = 300
 const LEAVING = 'You have changes that are not saved. Leave without saving them?'
@@ -46,6 +48,7 @@ const differs = ({ agent, dialerId, vicidialUserId }: Draft) =>
 export function AgentsPanel({
   dialers,
   teams,
+  users,
   filters,
   reload,
   onFilters,
@@ -53,13 +56,14 @@ export function AgentsPanel({
 }: {
   dialers: DialerItem[]
   teams: Team[]
+  /** Everyone, to name who has an ID. */
+  users: User[]
   filters: AgentFilters
   /** Changes when something else on the page changed a link. */
   reload: number
   onFilters: (next: AgentFilters) => void
   onSaved: () => void
 }) {
-  const listId = useId()
   const [list, setList] = useState<{ items: LinkedAgent[]; total: number } | null>(null)
   const [loadFailed, setLoadFailed] = useState<string | null>(null)
   const [known, setKnown] = useState<Record<string, KnownId[]>>({})
@@ -145,6 +149,19 @@ export function AgentsPanel({
     })
   }
 
+  /** Who else has an ID, as it will be once the changes here are saved. */
+  function takenBy(self: string, dialerId: string, id: string): string | null {
+    const chosen = pending.find(
+      (draft) =>
+        draft.agent.user_id !== self && draft.dialerId === dialerId && draft.vicidialUserId.trim() === id
+    )
+    if (chosen) return chosen.agent.name
+    const holder = known[dialerId]?.find((each) => each.vicidial_user_id === id)?.user_id
+    // Anybody with a change of their own here was looked at above.
+    if (!holder || holder === self || drafts[holder]) return null
+    return users.find((user) => user.id === holder)?.name ?? 'somebody else'
+  }
+
   // An ID somebody already has, replaced by another: the figures depend on why.
   const replaced = pending.filter(({ agent, dialerId }) => agent.link && dialerId)
   const wrong = pending.filter(({ dialerId, vicidialUserId }) => linkProblem(dialerId, vicidialUserId))
@@ -201,9 +218,6 @@ export function AgentsPanel({
 
   return (
     <section id="dialer-agents" className="scroll-mt-5 space-y-3">
-      {dialers.map(({ id }) => (
-        <IdSuggestions key={id} id={`${listId}${id}`} ids={known[id] ?? []} />
-      ))}
       <DataTable
         title="Agents"
         ariaLabel="Each person's dialer and dialer user ID"
@@ -354,16 +368,15 @@ export function AgentsPanel({
             render: (agent) => {
               const { dialerId, vicidialUserId } = draftOf(agent)
               return (
-                <div className="w-[150px]">
-                  <Input
+                <div className="w-[190px]">
+                  <DialerIdBox
                     size="small"
                     aria-label={`${agent.name}'s dialer user ID`}
-                    list={dialerId ? `${listId}${dialerId}` : undefined}
+                    ids={known[dialerId] ?? []}
+                    takenBy={(id) => takenBy(agent.user_id, dialerId, id)}
                     disabled={!dialerId}
-                    autoCapitalize="none"
-                    spellCheck={false}
                     value={vicidialUserId}
-                    onChange={(event) => change(agent, { vicidialUserId: event.target.value })}
+                    onChange={(next) => change(agent, { vicidialUserId: next })}
                   />
                 </div>
               )

@@ -14,6 +14,7 @@ import {
   dialerRefusal,
   listDialers,
   listUnlinked,
+  syncDialer,
   testDialer,
   type AgentFilters,
   type DialerItem,
@@ -32,6 +33,11 @@ const CONNECTION: Record<DialerItem['connection'], { tone: 'teal' | 'red' | 'amb
   pending: { tone: 'amber', label: 'Waiting for its first sync' },
   off: { tone: 'neutral', label: 'Off' },
 }
+
+// While a dialer is not connected yet, how often the page looks again. It asks
+// our own server, never the dialer.
+const LOOK_AGAIN_MS = 15 * 1000
+const isWaiting = ({ connection }: DialerItem) => connection === 'failing' || connection === 'pending'
 
 const EVERYONE: AgentFilters = { dialerId: '', teamId: '', linked: '', search: '', offset: 0 }
 
@@ -71,6 +77,22 @@ export function DialersScreen() {
       cancelled = true
     }
   }, [reload])
+
+  const waiting = dialers?.items.some(isWaiting) ?? false
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setInterval(() => {
+      if (document.hidden) return
+      withSession(listDialers)
+        .then((list) => {
+          setDialers(list)
+          // What it brought in changes the rest of the page too.
+          if (!list.items.some(isWaiting)) refresh()
+        })
+        .catch(() => {})
+    }, LOOK_AGAIN_MS)
+    return () => clearInterval(timer)
+  }, [refresh, waiting])
 
   const showAgentsOf = (dialer: DialerItem) => {
     setFilters({ ...EVERYONE, dialerId: dialer.id })
@@ -174,6 +196,7 @@ export function DialersScreen() {
             <AgentsPanel
               dialers={dialers.items}
               teams={teams}
+              users={users}
               filters={filters}
               reload={reload}
               onFilters={setFilters}
@@ -201,9 +224,9 @@ export function DialersScreen() {
 /** A dialer whose last sync failed: what is wrong, what to do, and a way to see if it worked. */
 function FailingDialer({ dialer, serverIp }: { dialer: DialerItem; serverIp: string | null }) {
   const [busy, setBusy] = useState(false)
-  // The newest answer: the last sync's until it is tested again here.
-  const [code, setCode] = useState(dialer.error_code)
-  const [answer, setAnswer] = useState<'works' | 'fails' | null>(null)
+  // The last test here, and why it failed; until there is one, the last sync's reason stands.
+  const [tested, setTested] = useState<{ ok: boolean; code: string | null } | null>(null)
+  const [syncing, setSyncing] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
 
   async function test() {
@@ -212,8 +235,11 @@ function FailingDialer({ dialer, serverIp }: { dialer: DialerItem; serverIp: str
     try {
       const body = { base_url: dialer.base_url, api_user: dialer.api_user, dialer_id: dialer.id }
       const result = await withSession((token) => testDialer(body, token))
-      setAnswer(result.ok ? 'works' : 'fails')
-      if (!result.ok) setCode(result.error_code)
+      setTested({ ok: result.ok, code: result.error_code })
+      if (result.ok) {
+        // Turned off, or no permission: the scheduled sync still comes.
+        setSyncing(await withSession((token) => syncDialer(dialer, token)).then(() => true, () => false))
+      }
     } catch (err) {
       setProblem(dialerRefusal(err))
     } finally {
@@ -221,16 +247,26 @@ function FailingDialer({ dialer, serverIp }: { dialer: DialerItem; serverIp: str
     }
   }
 
-  if (answer === 'works') {
+  if (tested?.ok && dialer.error_code?.startsWith('dialers.')) {
+    // We could open the password just now, so the process that syncs has another key, or none.
+    return (
+      <Notice tone="error" title={`${dialer.name} answers, but the sync service can not open its password.`}>
+        Whoever runs our server needs to restart the sync service, so that it has the same encryption key.
+      </Notice>
+    )
+  }
+  if (tested?.ok) {
     return (
       <Notice tone="info" title={`${dialer.name} answers again.`}>
-        Its calls come in with the next sync, within 15 minutes.
+        {syncing
+          ? 'Its calls are coming in now. This page updates by itself.'
+          : 'Its calls come in with the next sync, within 15 minutes.'}
       </Notice>
     )
   }
   return (
     <Notice tone="error" title={`${dialer.name} is not connected.`}>
-      <TroubleText code={code} serverIp={serverIp} />
+      <TroubleText code={tested?.code ?? dialer.error_code} serverIp={serverIp} />
       <p className="mt-2 flex items-center gap-3">
         <button
           type="button"
@@ -240,7 +276,7 @@ function FailingDialer({ dialer, serverIp }: { dialer: DialerItem; serverIp: str
         >
           {busy ? 'Testing…' : 'Test again'}
         </button>
-        {answer === 'fails' && !busy && <span>Still not working.</span>}
+        {tested && !busy && <span>Still not working.</span>}
       </p>
       {problem && <p className="mt-1">{problem}</p>}
     </Notice>

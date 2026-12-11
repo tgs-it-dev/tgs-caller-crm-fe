@@ -2,7 +2,7 @@ import { apiUrl } from '@/lib/apiUrl'
 import { AuthError, authError } from '@/lib/auth'
 import { saveBlob } from '@/lib/dataImports'
 import type { components } from '@/lib/generated/schema'
-import { dialerToday } from '@/lib/vicidialStats'
+import { dialerToday, triggerSync } from '@/lib/vicidialStats'
 
 // The client's dialers, and whose dialer user ID is whose: `/admin/dialers/*`,
 // a Super Admin's (`stats.vicidial.config`). One agent has one dialer and one
@@ -62,6 +62,14 @@ export const addDialer = (body: NewDialer, token: string) => json<DialerItem>(''
 
 export const updateDialer = (id: string, body: DialerPatch, token: string) =>
   json<DialerItem>(`/${id}`, token, send('PATCH', body))
+
+/** Brings a dialer's calls in now: all it should have if none ever came, or the last few days. */
+export const syncDialer = (dialer: DialerItem, token: string) =>
+  triggerSync(
+    { start: dialer.last_synced_at ? daysBack(3) : dialer.history_from, end: dialerToday() },
+    dialer.id,
+    token
+  )
 
 export function listAgents(filters: AgentFilters, token: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ limit: String(AGENTS_PAGE), offset: String(filters.offset) })
@@ -148,6 +156,11 @@ export function dialerTrouble(code: string | null): { problem: string; fix: stri
       return {
         problem: 'Something answered, but not as a dialer does.',
         fix: "Check the address. It is the dialer's web address, such as https://dialer.example.com.",
+      }
+    case 'dialers.unconfigured':
+      return {
+        problem: 'The sync service has no encryption key, so it can not open the saved password.',
+        fix: 'Whoever runs our server needs to set DIALER_ENCRYPTION_KEY and restart the sync service.',
       }
     case 'dialers.password_unreadable':
       return { problem: 'The saved password can no longer be read.', fix: 'Edit the dialer and enter it again.' }

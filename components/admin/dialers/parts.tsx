@@ -7,23 +7,8 @@ import RadioGroup from '@mui/material/RadioGroup'
 import { Check, Copy } from 'lucide-react'
 import { Input } from '@/components/ui/Input'
 import { RADIO_CONTROL_SX, RADIO_ROW_SX } from '@/components/ui/radio'
-import { dialerTrouble, type KnownId, type LinkAnswer } from '@/lib/dialers'
+import { dialerTrouble, type LinkAnswer } from '@/lib/dialers'
 import { DIALER_CODE, dialerToday } from '@/lib/vicidialStats'
-
-/** A dialer's IDs as suggestions for an `Input list={id}`, which still takes any other. */
-export function IdSuggestions({ id, ids }: { id: string; ids: readonly KnownId[] }) {
-  return (
-    <datalist id={id}>
-      {ids
-        .filter((known) => !known.user_id && !known.ignored)
-        .map((known) => (
-          <option key={known.vicidial_user_id} value={known.vicidial_user_id}>
-            {`${known.calls.toLocaleString()} ${known.calls === 1 ? 'call' : 'calls'}, nobody's yet`}
-          </option>
-        ))}
-    </datalist>
-  )
-}
 
 /** What is wrong with a dialer and an ID chosen together, or null. Both blank is fine: no link. */
 export function linkProblem(dialerId: string, vicidialUserId: string): string | null {

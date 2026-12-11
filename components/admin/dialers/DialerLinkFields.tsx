@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useId, useState } from 'react'
-import { IdSuggestions, ReasonFields, answered, linkProblem, noAnswer } from '@/components/admin/dialers/parts'
+import { useEffect, useState } from 'react'
+import { DialerIdBox } from '@/components/admin/dialers/DialerIdBox'
+import { ReasonFields, answered, linkProblem, noAnswer } from '@/components/admin/dialers/parts'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { answerFields, listDialers, listKnownIds, type DialerLink, type KnownId } from '@/lib/dialers'
@@ -66,6 +67,10 @@ export function useDialerLink(link: DialerLink | null, enabled: boolean) {
   return {
     dialers,
     ids: known?.dialerId === dialerId ? known.ids : [],
+    /** Whether an ID is somebody else's: one with a user, unless it is the one they have now. */
+    taken: (id: string) =>
+      !(dialerId === link?.dialer_id && id === link.vicidial_user_id) &&
+      Boolean(known?.ids.find((each) => each.vicidial_user_id === id)?.user_id),
     dialerId,
     vicidialUserId,
     startsOn,
@@ -100,7 +105,6 @@ export function DialerLinkFields({
   link: ReturnType<typeof useDialerLink>
   problem?: string
 }) {
-  const listId = useId()
   return (
     <fieldset className="space-y-3">
       <legend className="text-sm font-semibold text-ink">Dialer (optional)</legend>
@@ -117,17 +121,15 @@ export function DialerLinkFields({
             </option>
           ))}
         </Select>
-        <Input
+        <DialerIdBox
           label="Dialer user ID"
-          list={listId}
+          ids={link.ids}
+          takenBy={(id) => (link.taken(id) ? 'somebody else' : null)}
           value={link.vicidialUserId}
-          onChange={(event) => link.setVicidialUserId(event.target.value)}
+          onChange={link.setVicidialUserId}
           disabled={!link.dialerId}
-          autoCapitalize="none"
-          spellCheck={false}
           error={Boolean(problem)}
         />
-        <IdSuggestions id={listId} ids={link.ids} />
       </div>
       <p
         role={problem ? 'alert' : undefined}

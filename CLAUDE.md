@@ -148,8 +148,8 @@ Frontend pieces:
   account gets the identity exactly as it was: no button, nothing to click.
   Switching needs no state of its own, because the URL already decides the desk
   through `deskRoleFromPath()` — navigating *is* the switch.
-- That menu is MUI's `Menu`, and it is the only floating panel in the app. It is
-  MUI rather than hand-rolled for the reason `components/ui/Dialog.tsx` is:
+- That menu is MUI's `Menu`, one of two floating panels in the app (the other is
+  `DialerIdBox`). It is MUI rather than hand-rolled for the reason `components/ui/Dialog.tsx` is:
   click-outside, Escape, focus restore and the ARIA roles come with it, and
   there is no click-outside or keydown machinery here to build on. It closes in
   each item's `onClick` rather than an effect on `pathname` — a synchronous
@@ -636,11 +636,16 @@ servers the stats come from, and whose dialer user ID is whose, through
   address needs the password again, and a warning, since a different dialer under an
   old one's name would mix their calls.
 - **One that can't be reached** says what to do (`dialerTrouble`), with our server's
-  address to copy into the dialer's firewall list, and Test again.
+  address to copy into the dialer's firewall list, and Test again, which syncs it at
+  once if it answers. Until every dialer is connected the page looks again every 15
+  seconds. The test runs in the API and the sync in the worker, so a test that passes
+  while the sync can't open the password means the worker has another key, or none.
 - **IDs that belong to nobody:** dialer users taking calls that count for no one.
   Choose whose, or Ignore.
 - **Agents** holds changes until Save, through paging and filters, and warns before
-  leaving. The ID box suggests that dialer's own IDs and takes any other.
+  leaving. The ID box (`DialerIdBox`, MUI's `Autocomplete`) lists the IDs seen on that
+  dialer, the taken ones greyed with whose they are, and takes any other typed: the
+  list holds only IDs that logged in on the days brought in.
 - **Changing an ID somebody has asks why**, there, in the upload and on the Users
   form (`ReasonFields`): they moved, from a day, so calls before it stay theirs, or
   the old ID was wrong, so its calls never were. Unlinking asks nothing.
