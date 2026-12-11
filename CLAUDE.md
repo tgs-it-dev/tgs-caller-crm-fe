@@ -148,8 +148,8 @@ Frontend pieces:
   account gets the identity exactly as it was: no button, nothing to click.
   Switching needs no state of its own, because the URL already decides the desk
   through `deskRoleFromPath()` — navigating *is* the switch.
-- That menu is MUI's `Menu`, and it is the only floating panel in the app. It is
-  MUI rather than hand-rolled for the reason `components/ui/Dialog.tsx` is:
+- That menu is MUI's `Menu`, one of two floating panels in the app (the other is
+  `DialerIdBox`). It is MUI rather than hand-rolled for the reason `components/ui/Dialog.tsx` is:
   click-outside, Escape, focus restore and the ARIA roles come with it, and
   there is no click-outside or keydown machinery here to build on. It closes in
   each item's `onClick` rather than an effect on `pathname` — a synchronous
@@ -556,54 +556,106 @@ in `components/stats/`.
 `/admin/vicidial-stats` shows the dialer's own figures, which the backend syncs
 from VICIdial every 15 minutes into its own tables (`/admin/vicidial/stats/*`).
 Nothing here calls the dialer, and no rate is worked out in the browser: every
-count and rate is the API's. `lib/vicidialStats.ts` holds the calls and, until
-the backend's schemas land in `lib/generated/schema.d.ts`, the agreed shapes;
-then they become `components['schemas'][...]`.
+count and rate is the API's. `lib/vicidialStats.ts` holds the calls. The client
+has several dialers, set up on the Dialers page; their figures come combined.
 
 - **On unless the build turns it off.** `NEXT_PUBLIC_VICIDIAL_STATS=off` hides
-  the nav item, the route and the Users form's Dialer user ID; the page then
-  sends people back to `/admin`. Any other value, or none, shows them.
+  the nav items, both routes and the Users form's Dialer section; the pages then
+  send people back to `/admin`. Any other value, or none, shows them.
 - **Permissions, not roles.** `lib/permissions.ts` mirrors the backend's map:
   `stats.vicidial.view` (Team Admin and Super Admin), `stats.vicidial.sync` and
   `stats.vicidial.config` (Super Admin). The page sits behind `RequirePermission`,
-  the sidebar item carries `permission`, Sync now needs `sync`, and the Users
-  form's "Dialer user ID" needs `config`. A role that gains one later is a line in
+  the sidebar item carries `permission`, Sync now needs `sync`, and the Dialers
+  page and the Users form's Dialer section need `config`. A role that gains one later is a line in
   each map. The API still decides: the bundle is public.
-- **Three views,** Agent dispositions, Closer performance and Conversion, with the
-  range, Day, Week or Month (opening on Month: one row per agent for the range),
-  Team (Super Admin) and Agent, all in the URL
-  (`view`, `start`, `end`, `granularity`, `stage`, `team_id`, `agent_id`, `page`,
-  `unmapped`). Values that don't check out fall back to defaults, and a Team
-  Admin's link is read without `team_id` and `unmapped`, which are a Super Admin's. Dates are the
-  dialer's (Eastern), so today is `dialerToday()`, whatever the viewer's zone.
-- **Dispositions** show Calls and Conversion first, so the rate never scrolls
-  away, then the eight statuses with the most calls, in the API's order (which
-  counts the whole result, so paging never moves a column), then Other, which
-  opens the rest in place. VICIdial's own codes (`B`, `NA`, `NI`...) say what they
-  mean on hover; a dialer's custom codes show as they are.
+- **Two views,** Agents and Closers: tiles with the totals, then a table with a row
+  per person. The dates are Today, This week, This month or Custom; the table's own
+  switch splits them by day, week or month (`granularity`, `range` for one row each).
+  With Dialer (where there is more than one), Team (Super Admin) and Agent, all in the
+  URL (`view`, `start`, `end`, `granularity`, `dialer`, `team_id`, `agent_id`, `page`).
+  Values that don't check out fall back to defaults, and a Team Admin's link is read
+  without `team_id`, which is a Super Admin's. Dates are the dialer's (Eastern), so
+  today is `dialerToday()`, whatever the viewer's zone.
+- **An agent's row** is Calls, Transferred and Sales, so a fronter and a closer are each
+  measured by what they do. Clicking the name opens every way their calls ended, in
+  words (`callResults`); a dialer's own codes that nothing explains show as they are.
+- **The table is people; the tiles are every call.** `NotInTable` under it accounts for
+  the rest, for a Super Admin with no team or agent picked: calls that never reached an
+  agent, and calls by dialer users linked to nobody, with a link to the Dialers page.
+- **Closers** counts only calls on the queues ticked as closers' on the Dialers page.
 - **Each state is its own:** 403 says no access, 503 "not configured yet, ask a
   Super Admin", 502 names the failed days with figures hidden, an incomplete
-  range gets a banner with the last sync, an empty one "No calls in this range",
-  and a bad range is said on the filter bar before any request. A null rate reads
-  `n/a`, never 0%.
-- **Rows** carry Inactive, Unmapped (a dialer user linked to nobody, shown to a
-  Super Admin with "Show unmapped") and, in the Day view, Partial badges; a
-  partial week or month is said once, in the banner. Calls no agent took show
-  there as "No agent".
-- **Sync now** confirms the range in a dialog, sends one `POST`, never retries,
-  and refreshes the sync chip. The chip shows the last sync in the viewer's zone,
-  failed runs in 24 hours, and "Sync off".
-- **No polling.** Coming back to the tab reloads only figures older than 15
-  minutes; a newer request aborts an older one.
+  range gets a banner with the last sync, an empty one "No calls in these dates",
+  and a bad range is said on the filter bar before any request. A null rate is
+  left out or reads `n/a`, never 0%.
+- **Rows** carry Inactive and, by day, Partial badges; a partial week or month is said
+  once, in the banner.
+- **Several dialers.** Each agent's dialer shows under their name once there are
+  two. One that is behind never hides the rest: the banner names it, and one whose
+  first day brought in is after the range starts (`dialerGaps`). The Dialer filter
+  offers every dialer the page has seen, since a reply narrowed to one names only it.
+- **Sync now** confirms the range in a dialog and sends one `POST`, never retried.
+  The chip shows the last sync in the viewer's zone, "Last sync failed" while a dialer's
+  newest one did, and "Sync off".
+- **A sync is followed to its end** (`startSync` and `syncProgress` in
+  `lib/vicidialStats.ts`, drawn by `SyncProgress`, a line per dialer). The server
+  saves each day as it finishes, so `GET sync-runs`, read every 3 seconds, says how
+  many are done, and the figures reload as they arrive. A long range runs 30 days at
+  a time, newest first, so one request is several runs: it is over on a dialer when
+  the piece reaching the first day ends, or any piece fails. The new request is told
+  from the last one by its id, never by this browser's clock, and by dates rather
+  than the id `POST` answers, since a repeat of one already queued is dropped. It keeps its own dates if the page's change,
+  and is picked up again on coming back. Times left are estimates.
+- **The page keeps itself up to date.** Otherwise it reads `sync-runs` once a
+  minute, only while the tab shows, and reloads the figures after a sync it didn't
+  start. Those reads are of our own server and never reach the dialer. A newer
+  request aborts an older one, and a quiet reload that fails leaves the figures.
 - **Mocks** are `mocks/vicidialStats.ts`, over the mock users (dialer IDs 1001 to
-  1006) and teams: Sundays have no calls, the 4th, 13th, 22nd and 31st are
+  1006), teams and dialers (`mocks/dialers.ts`: South never answers, so it is always
+  behind): Sundays have no calls, the 4th, 13th, 22nd and 31st are
   partial, the 3rd of last month failed (pick a range over it for the 502), and
-  dialer user 1009 is unmapped. `localStorage.mock_vicidial` set to
-  `unconfigured` or `sync_off` shows those states.
+  dialer user 1009 is linked to nobody. `localStorage.mock_vicidial` set to
+  `unconfigured` or `sync_off` shows those states, and Sync now plays out a sync,
+  a day a second.
 - **Tests:** `npm test` runs Vitest (`tests/`): the permission map, the filters
-  and query, the status folding, and the screen against MSW's Node server. On
+  and query, how calls ended, and the stats and Dialers screens against MSW's
+  Node server. On
   Windows, run it from a path with a capital drive letter (`D:\...`): from a
   lower-case `d:\` Vitest loads itself twice and every file fails to start.
+
+## Dialers
+
+`/admin/dialers` (`stats.vicidial.config`, a Super Admin's) sets up the VICIdial
+servers the stats come from, and whose dialer user ID is whose, through
+`lib/dialers.ts`. One agent has one dialer and one ID on it.
+
+- **The dialers.** Nothing is deleted, only turned off. Its password goes to the API
+  once, is kept encrypted and never comes back: the dialog says "Saved", with
+  Replace. New sign-in details must pass Test connection before Save, and editing
+  them after asks again. The test also finds what there is to tick: **closer queues**
+  (the waiting lines transferred calls go to) and the sale and transfer codes. A new
+  address needs the password again, and a warning, since a different dialer under an
+  old one's name would mix their calls.
+- **One that can't be reached** says what to do (`dialerTrouble`), with our server's
+  address to copy into the dialer's firewall list, and Test again, which syncs it at
+  once if it answers. Until every dialer is connected the page looks again every 15
+  seconds. The test runs in the API and the sync in the worker, so a test that passes
+  while the sync can't open the password means the worker has another key, or none.
+- **IDs that belong to nobody:** dialer users taking calls that count for no one.
+  Choose whose, or Ignore.
+- **Agents** holds changes until Save, through paging and filters, and warns before
+  leaving. The ID box (`DialerIdBox`, MUI's `Autocomplete`) lists the IDs seen on that
+  dialer, the taken ones greyed with whose they are, and takes any other typed: the
+  list holds only IDs that logged in on the days brought in.
+- **Changing an ID somebody has asks why**, there, in the upload and on the Users
+  form (`ReasonFields`): they moved, from a day, so calls before it stay theirs, or
+  the old ID was wrong, so its calls never were. Unlinking asks nothing.
+- **Download list, then Upload list:** one Excel file, filled with what is here now.
+  The upload shows every change first, and saves none while there is a problem.
+- **The Users form's Dialer section** (`useDialerLink`) sends `dialer_link` with the
+  rest, only when it changed, and a first link can count calls from a day.
+- **Mocks** are `mocks/dialers.ts`: Test connection fails for an address with "down"
+  or "denied" in it, and the upload answers with a sample.
 
 ## Exceptions and interaction detail
 

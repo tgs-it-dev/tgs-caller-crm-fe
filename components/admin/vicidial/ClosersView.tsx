@@ -1,87 +1,115 @@
 'use client'
 
-import { useMemo } from 'react'
-import { AgentCell, Rate } from '@/components/admin/vicidial/parts'
+import { useMemo, type ReactNode } from 'react'
+import { BadgeDollarSign, PhoneIncoming, TrendingUp } from 'lucide-react'
+import { NotInTable } from '@/components/admin/vicidial/NotInTable'
+import { AgentCell, CountAndRate, percent } from '@/components/admin/vicidial/parts'
+import { StatTile } from '@/components/fronter/StatTile'
 import { DataTable, type DataColumn, type ServerPaging } from '@/components/ui/DataTable'
 import { bucketLabel, codeLabel, type CloserReport, type CloserRow } from '@/lib/vicidialStats'
 
-function count(id: string, header: string, value: (row: CloserRow) => number): DataColumn<CloserRow> {
-  return {
-    id,
-    header,
-    align: 'right',
-    render: (row) => <span className="tabular-nums">{value(row)}</span>,
-  }
-}
-
 /**
- * Each closer's calls on the closer in-groups: transfers in, handled, sales and
- * success. Most sales first, in the order the API sends.
+ * What became of the calls passed to closers: those on the queues ticked as
+ * closers' on the Dialers page, whoever took them.
  */
 export function ClosersView({
   report,
   paging,
+  splitter,
+  canLink,
   busy,
 }: {
   report: CloserReport
   paging: ServerPaging
+  splitter: ReactNode
+  canLink: boolean
   busy: boolean
 }) {
+  const { summary, unlinked } = report
   const granularity = report.meta.granularity
-  const estimated = report.items.some((row) => row.transfers_in_estimated)
+  const severalDialers = report.meta.dialers.length > 1
 
   const columns = useMemo<DataColumn<CloserRow>[]>(
     () => [
       {
         id: 'closer',
         header: 'Closer',
-        // Day view only: a partial week or month is said once, in the banner.
-        render: (row) => <AgentCell agent={row.agent} partial={granularity === 'day' && !row.data_complete} />,
-      },
-      {
-        id: 'period',
-        header: 'Period',
-        render: (row) => <span className="whitespace-nowrap">{bucketLabel(row, granularity)}</span>,
-      },
-      { id: 'team', header: 'Team', render: (row) => row.agent.team_name ?? '-' },
-      { id: 'ingroup', header: 'In-group', render: (row) => codeLabel(row.ingroup_id) },
-      {
-        id: 'transfers',
-        header: 'Transfers in',
-        align: 'right',
         render: (row) => (
-          <span className="tabular-nums">
-            {row.transfers_in}
-            {row.transfers_in_estimated && <span className="text-slate"> est.</span>}
-          </span>
+          <AgentCell
+            agent={row.agent}
+            partial={granularity === 'day' && !row.data_complete}
+            // The row's own, which for somebody who moved isn't always the one they are on now.
+            dialer={severalDialers ? row.dialer_name : null}
+          />
         ),
       },
-      count('handled', 'Handled', (row) => row.calls_handled),
-      count('sales', 'Sales', (row) => row.sales),
-      { id: 'success', header: 'Success', align: 'right', render: (row) => <Rate value={row.success_rate} /> },
+      ...(granularity === 'range'
+        ? []
+        : [
+            {
+              id: 'period',
+              header: 'Dates',
+              render: (row: CloserRow) => (
+                <span className="whitespace-nowrap">{bucketLabel(row, granularity)}</span>
+              ),
+            },
+          ]),
+      { id: 'queue', header: 'Queue', render: (row) => codeLabel(row.ingroup_id) },
+      {
+        id: 'handled',
+        header: 'Calls taken',
+        align: 'right',
+        render: (row) => <span className="tabular-nums">{row.calls_handled.toLocaleString()}</span>,
+      },
+      {
+        id: 'sales',
+        header: 'Sales',
+        align: 'right',
+        render: (row) => <CountAndRate count={row.sales} rate={row.success_rate} />,
+      },
     ],
-    [granularity]
+    [granularity, severalDialers]
   )
 
   return (
-    <div aria-busy={busy} className={busy ? 'opacity-60' : undefined}>
+    <div aria-busy={busy} className={`space-y-5 ${busy ? 'opacity-60' : ''}`}>
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+        <StatTile
+          label="Calls taken by closers"
+          value={summary.calls_handled.toLocaleString()}
+          icon={<PhoneIncoming strokeWidth={2} aria-hidden />}
+        />
+        <StatTile
+          label="Sales"
+          value={summary.sales.toLocaleString()}
+          icon={<BadgeDollarSign strokeWidth={2} aria-hidden />}
+        />
+        <StatTile
+          label="Calls that became a sale"
+          value={percent(summary.success_rate)}
+          icon={<TrendingUp strokeWidth={2} aria-hidden />}
+        />
+      </div>
+
       <DataTable
-        title="Closer performance"
-        ariaLabel="Each closer's transfers, handled calls, sales and success rate"
+        title="Closers"
+        ariaLabel="Each closer's calls and sales"
+        actions={splitter}
         toolbar={
           <p className="text-sm leading-[140%] text-slate">
-            Success is sales over the calls the closer handled.
-            {estimated &&
-              ' Transfers in are an estimate: calls on the closer in-groups, less those that came in directly on a phone number.'}
+            Only calls that came through a closer queue.
           </p>
         }
         rows={report.items}
         columns={columns}
-        getRowId={(row) => `${row.bucket_start}:${row.agent.vicidial_user_id}:${row.ingroup_id}`}
-        emptyMessage="No closer calls in this range."
+        getRowId={(row) =>
+          `${row.bucket_start}:${row.dialer_id}:${row.agent.vicidial_user_id}:${row.ingroup_id}`
+        }
+        emptyMessage="No closer calls in these dates."
         paging={paging}
-        minWidth="max-content"
       />
+
+      <NotInTable unlinked={unlinked} severalDialers={severalDialers} canLink={canLink} />
     </div>
   )
 }

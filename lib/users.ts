@@ -2,16 +2,10 @@ import type { components } from '@/lib/generated/schema'
 import { apiUrl } from '@/lib/apiUrl'
 import { authError, type Role } from '@/lib/auth'
 
-/**
- * The dialer user an account is linked to, for VICIdial stats. Typed here only
- * until the backend's schema carries it; the intersection then adds nothing.
- */
-type DialerLink = { vicidial_user_id?: string | null }
-
-export type User = components['schemas']['UserResponse'] & DialerLink
-export type UserList = Omit<components['schemas']['UserListResponse'], 'items'> & { items: User[] }
-export type NewUser = components['schemas']['CreateUserRequest'] & DialerLink
-export type UserPatch = components['schemas']['UpdateUserRequest'] & DialerLink
+export type User = components['schemas']['UserResponse']
+export type UserList = components['schemas']['UserListResponse']
+export type NewUser = components['schemas']['CreateUserRequest']
+export type UserPatch = components['schemas']['UpdateUserRequest']
 
 /**
  * Every role this console can name, in seniority order.

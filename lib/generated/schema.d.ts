@@ -4,6 +4,288 @@
  */
 
 export interface paths {
+    "/admin/dialers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The dialers, and how each is doing */
+        get: operations["list_dialers_admin_dialers_get"];
+        put?: never;
+        /**
+         * Add a dialer
+         * @description Then its past calls are brought in, from `history_from` on.
+         */
+        post: operations["add_dialer_admin_dialers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/dialers/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who has which dialer user ID
+         * @description Fronters and closers, and anyone else still holding an ID, so that it can be freed.
+         */
+        get: operations["list_agents_admin_dialers_agents_get"];
+        /**
+         * Link people to dialer user IDs
+         * @description All of them, or none.
+         */
+        put: operations["save_links_admin_dialers_agents_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/dialers/agents/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everybody's dialer user ID as a spreadsheet, to fill in and upload */
+        get: operations["download_links_admin_dialers_agents_file_get"];
+        put?: never;
+        /**
+         * Save a filled in list, all or none
+         * @description It is checked again first; any problem saves nothing.
+         */
+        post: operations["save_links_file_admin_dialers_agents_file_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/dialers/agents/file/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a filled in list: what it would change, and what to fix. Saves nothing */
+        post: operations["check_links_file_admin_dialers_agents_file_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/dialers/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try a dialer, saving nothing
+         * @description A dialer that can't be reached is an answer (`ok: false`), not an error.
+         */
+        post: operations["test_dialer_admin_dialers_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/dialers/unlinked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dialer users who are nobody
+         * @description Those making calls now, whose calls are in nobody's figures.
+         */
+        get: operations["list_unlinked_admin_dialers_unlinked_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/dialers/{dialer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a dialer
+         * @description Moving `history_from` back brings the new days in; moving it on deletes nothing.
+         */
+        patch: operations["change_dialer_admin_dialers__dialer_id__patch"];
+        trace?: never;
+    };
+    "/admin/dialers/{dialer_id}/ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every ID on a dialer */
+        get: operations["list_ids_admin_dialers__dialer_id__ids_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/dialers/{dialer_id}/ignored/{vicidial_user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Stop offering an ID, or offer it again */
+        put: operations["ignore_id_admin_dialers__dialer_id__ignored__vicidial_user_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vicidial/stats/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Agents */
+        get: operations["get_agents_admin_vicidial_stats_agents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vicidial/stats/closers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Closers */
+        get: operations["get_closers_admin_vicidial_stats_closers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vicidial/stats/conversion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Conversion */
+        get: operations["get_conversion_admin_vicidial_stats_conversion_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vicidial/stats/dispositions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Dispositions */
+        get: operations["get_dispositions_admin_vicidial_stats_dispositions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vicidial/stats/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Sync
+         * @description Read these days again, on each dialer by itself.
+         */
+        post: operations["request_sync_admin_vicidial_stats_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vicidial/stats/sync-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Sync Runs */
+        get: operations["get_sync_runs_admin_vicidial_stats_sync_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/invitations/accept": {
         parameters: {
             query?: never;
@@ -2201,6 +2483,25 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** AgentItem */
+        AgentItem: {
+            /** Active */
+            active: boolean;
+            link: components["schemas"]["DialerLink"] | null;
+            /** Name */
+            name: string;
+            /** Roles */
+            roles: string[];
+            /** Team Name */
+            team_name: string | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Username */
+            username: string;
+        };
         /**
          * AgentLeadItem
          * @description A lead the agent worked in the period, newest first.
@@ -2227,6 +2528,44 @@ export interface components {
         AgentLeadListResponse: {
             /** Items */
             items: components["schemas"]["AgentLeadItem"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** AgentLinkChange */
+        AgentLinkChange: {
+            /** Dialer Id */
+            dialer_id: string | null;
+            /**
+             * Moved On
+             * @description Today, if left out
+             */
+            moved_on?: string | null;
+            /**
+             * Reason
+             * @description Needed to replace one they have. `moved` ends it the day before `moved_on`, so those calls stay theirs; `correction` means it was never theirs.
+             */
+            reason?: ("moved" | "correction") | null;
+            /**
+             * Starts On
+             * @description For a first link: count calls only from this day
+             */
+            starts_on?: string | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Vicidial User Id */
+            vicidial_user_id: string | null;
+        };
+        /** AgentListResponse */
+        AgentListResponse: {
+            /** Items */
+            items: components["schemas"]["AgentItem"][];
             /** Limit */
             limit: number;
             /** Offset */
@@ -2262,6 +2601,38 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /** AgentRow */
+        AgentRow: {
+            agent: components["schemas"]["StatsAgent"];
+            /** Agent Log Calls */
+            agent_log_calls: number;
+            /**
+             * Bucket End
+             * Format: date
+             */
+            bucket_end: string;
+            /**
+             * Bucket Start
+             * Format: date
+             */
+            bucket_start: string;
+            /** Calls */
+            calls: number;
+            /** Data Complete */
+            data_complete: boolean;
+            /** Dead Seconds */
+            dead_seconds: number;
+            /** Dispo Seconds */
+            dispo_seconds: number;
+            /** Login Seconds */
+            login_seconds: number;
+            /** Pause Seconds */
+            pause_seconds: number;
+            /** Talk Seconds */
+            talk_seconds: number;
+            /** Wait Seconds */
+            wait_seconds: number;
         };
         /**
          * AgentSaleItem
@@ -2445,6 +2816,18 @@ export interface components {
         AgentWorkUploadResponse: {
             upload: components["schemas"]["DataImportItem"];
         };
+        /** AgentsResponse */
+        AgentsResponse: {
+            /** Items */
+            items: components["schemas"]["AgentRow"][];
+            /** Limit */
+            limit: number;
+            meta: components["schemas"]["StatsMeta"];
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
         /**
          * AssignCampaignTeamsRequest
          * @description Body for PUT /campaigns/{id}/teams — replaces the campaign's full team set.
@@ -2538,6 +2921,14 @@ export interface components {
              */
             file: string;
         };
+        /** Body_check_links_file_admin_dialers_agents_file_check_post */
+        Body_check_links_file_admin_dialers_agents_file_check_post: {
+            /**
+             * File
+             * @description A CSV or Excel (.xlsx) file.
+             */
+            file: string;
+        };
         /** Body_check_upload_retention_uploads_check_post */
         Body_check_upload_retention_uploads_check_post: {
             /**
@@ -2574,6 +2965,24 @@ export interface components {
              * @description A CSV or Excel (.xlsx) file with one policy number per row.
              */
             file: string;
+        };
+        /** Body_save_links_file_admin_dialers_agents_file_post */
+        Body_save_links_file_admin_dialers_agents_file_post: {
+            /**
+             * File
+             * @description A CSV or Excel (.xlsx) file.
+             */
+            file: string;
+            /**
+             * Moved On
+             * @description Today, if left out
+             */
+            moved_on?: string | null;
+            /**
+             * Reason
+             * @description Why the IDs that change are changing
+             */
+            reason?: ("moved" | "correction") | null;
         };
         /** Body_save_upload_retention_uploads_post */
         Body_save_upload_retention_uploads_post: {
@@ -2637,6 +3046,37 @@ export interface components {
         CallLegListResponse: {
             /** Items */
             items: components["schemas"]["CallLegItem"][];
+        };
+        /**
+         * CallsSummary
+         * @description Every call the read covers, on this page or not, whoever took it.
+         */
+        CallsSummary: {
+            /** Calls */
+            calls: number;
+            /** Conversion Rate */
+            conversion_rate: number | null;
+            /**
+             * Dropped
+             * @description Those of them the customer answered with no agent free
+             */
+            dropped: number | null;
+            /**
+             * Handled
+             * @description Those an agent took, which the rates are over
+             */
+            handled: number;
+            /**
+             * No Agent
+             * @description Those no agent took. Null for a team or a person, who have none
+             */
+            no_agent: number | null;
+            /** Sales */
+            sales: number;
+            /** Transfer Rate */
+            transfer_rate: number | null;
+            /** Transfers */
+            transfers: number;
         };
         /** CampaignCreateRequest */
         CampaignCreateRequest: {
@@ -2986,6 +3426,75 @@ export interface components {
              */
             status: "initiated" | "offered" | "accepted" | "own_sale";
         };
+        /** CloserRow */
+        CloserRow: {
+            agent: components["schemas"]["StatsAgent"];
+            /**
+             * Bucket End
+             * Format: date
+             */
+            bucket_end: string;
+            /**
+             * Bucket Start
+             * Format: date
+             */
+            bucket_start: string;
+            /** Calls Handled */
+            calls_handled: number;
+            /** Calls Offered */
+            calls_offered: number | null;
+            /** Data Complete */
+            data_complete: boolean;
+            /**
+             * Dialer Id
+             * Format: uuid
+             */
+            dialer_id: string;
+            /** Dialer Name */
+            dialer_name: string;
+            /** Ingroup Id */
+            ingroup_id: string;
+            /** Sales */
+            sales: number;
+            /** Success Rate */
+            success_rate: number | null;
+            /** Transfers In */
+            transfers_in: number;
+            /** Transfers In Estimated */
+            transfers_in_estimated: boolean;
+        };
+        /** ClosersResponse */
+        ClosersResponse: {
+            /**
+             * Denominator
+             * @enum {string}
+             */
+            denominator: "handled" | "all";
+            /** Items */
+            items: components["schemas"]["CloserRow"][];
+            /** Limit */
+            limit: number;
+            meta: components["schemas"]["StatsMeta"];
+            /** Offset */
+            offset: number;
+            summary: components["schemas"]["ClosersSummary"];
+            /** Total */
+            total: number;
+            /** @description Null for a team or a person */
+            unlinked: components["schemas"]["UnlinkedCalls"] | null;
+        };
+        /**
+         * ClosersSummary
+         * @description Every call on the closer queues, on this page or not, whoever took it.
+         */
+        ClosersSummary: {
+            /** Calls Handled */
+            calls_handled: number;
+            /** Sales */
+            sales: number;
+            /** Success Rate */
+            success_rate: number | null;
+        };
         /**
          * ConsentDnc
          * @description Consent / do-not-call capture. Required even in beta scope.
@@ -3003,8 +3512,111 @@ export interface components {
             /** Dnc Source */
             dnc_source?: string | null;
         };
+        /** ConversionBucketRow */
+        ConversionBucketRow: {
+            /**
+             * Bucket End
+             * Format: date
+             */
+            bucket_end: string;
+            /**
+             * Bucket Start
+             * Format: date
+             */
+            bucket_start: string;
+            /** Denominator */
+            denominator: number;
+            /** Numerator */
+            numerator: number;
+            /** Rate */
+            rate: number | null;
+        };
+        /** ConversionOverall */
+        ConversionOverall: {
+            /** Denominator */
+            denominator: number;
+            /** Numerator */
+            numerator: number;
+            /** Rate */
+            rate: number | null;
+            /** Transfers In */
+            transfers_in: number | null;
+        };
+        /** ConversionResponse */
+        ConversionResponse: {
+            /** By Bucket */
+            by_bucket: components["schemas"]["ConversionBucketRow"][];
+            /** By Team */
+            by_team: components["schemas"]["ConversionTeamRow"][];
+            meta: components["schemas"]["StatsMeta"];
+            overall: components["schemas"]["ConversionOverall"];
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "fronter" | "closer";
+            /** Statuses Counted */
+            statuses_counted: string[];
+        };
+        /** ConversionTeamRow */
+        ConversionTeamRow: {
+            /** Denominator */
+            denominator: number;
+            /** Numerator */
+            numerator: number;
+            /** Rate */
+            rate: number | null;
+            /**
+             * Team Id
+             * Format: uuid
+             */
+            team_id: string;
+            /** Team Name */
+            team_name: string;
+        };
+        /** CreateDialerRequest */
+        CreateDialerRequest: {
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+            /** Api Password */
+            api_password: string;
+            /** Api User */
+            api_user: string;
+            /** Base Url */
+            base_url: string;
+            /**
+             * Closer Ingroups
+             * @description The queues closers answer
+             * @default []
+             */
+            closer_ingroups: string[];
+            /**
+             * Fronter Statuses
+             * @description Statuses that count as a fronter's success
+             * @default []
+             */
+            fronter_statuses: string[];
+            /**
+             * History From
+             * Format: date
+             */
+            history_from: string;
+            /** Name */
+            name: string;
+            /**
+             * Sale Statuses
+             * @description Statuses that count as a sale
+             * @default []
+             */
+            sale_statuses: string[];
+        };
         /** CreateUserRequest */
         CreateUserRequest: {
+            /** @description Their dialer and ID there (requires stats.vicidial.config). */
+            dialer_link?: components["schemas"]["DialerLinkChange"] | null;
             /**
              * Email
              * @description Super Admin only: where Forgot password sends a link.
@@ -3023,6 +3635,11 @@ export interface components {
             team_id?: string | null;
             /** Username */
             username: string;
+            /**
+             * Vicidial User Id
+             * @description No longer read: use dialer_link.
+             */
+            vicidial_user_id?: string | null;
         };
         /** DataImportItem */
         DataImportItem: {
@@ -3058,6 +3675,156 @@ export interface components {
         DataImportListResponse: {
             /** Items */
             items: components["schemas"]["DataImportItem"][];
+        };
+        /**
+         * DialerCoverage
+         * @description How much of the range one dialer has brought over.
+         */
+        DialerCoverage: {
+            /** Data Complete */
+            data_complete: boolean;
+            /**
+             * Failed Days
+             * @description Days that failed and have never synced
+             */
+            failed_days: string[];
+            /**
+             * History From
+             * Format: date
+             * @description The first day in the range it has figures from
+             */
+            history_from: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Synced At */
+            last_synced_at: string | null;
+            /** Name */
+            name: string;
+        };
+        /**
+         * DialerItem
+         * @description A dialer. Its password is never sent back, not even masked.
+         */
+        DialerItem: {
+            /** Active */
+            active: boolean;
+            /**
+             * Agents Linked
+             * @description How many of those are linked to somebody
+             */
+            agents_linked: number;
+            /**
+             * Agents Seen
+             * @description Dialer users with calls in the last 30 days
+             */
+            agents_seen: number;
+            /** Api User */
+            api_user: string;
+            /** Base Url */
+            base_url: string;
+            /**
+             * Closer Ingroups
+             * @description The queues closers answer
+             * @default []
+             */
+            closer_ingroups: string[];
+            /**
+             * Connection
+             * @enum {string}
+             */
+            connection: "ok" | "failing" | "pending" | "off";
+            /**
+             * Error Code
+             * @description Why the last sync failed, if it did
+             */
+            error_code: string | null;
+            /**
+             * Fronter Statuses
+             * @description Statuses that count as a fronter's success
+             * @default []
+             */
+            fronter_statuses: string[];
+            /**
+             * History From
+             * Format: date
+             * @description The first day brought in
+             */
+            history_from: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Synced At */
+            last_synced_at: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Sale Statuses
+             * @description Statuses that count as a sale
+             * @default []
+             */
+            sale_statuses: string[];
+            /**
+             * Timezone Differs
+             * @description Its clock isn't on business time, so its days aren't the CRM's
+             */
+            timezone_differs: boolean;
+        };
+        /** DialerLink */
+        DialerLink: {
+            /**
+             * Dialer Id
+             * Format: uuid
+             */
+            dialer_id: string;
+            /** Dialer Name */
+            dialer_name: string;
+            /**
+             * Starts On
+             * @description The first day it was theirs; null for always
+             */
+            starts_on: string | null;
+            /** Vicidial User Id */
+            vicidial_user_id: string;
+        };
+        /**
+         * DialerLinkChange
+         * @description Somebody's new dialer and dialer user ID, or neither to unlink them from today.
+         */
+        DialerLinkChange: {
+            /** Dialer Id */
+            dialer_id: string | null;
+            /**
+             * Moved On
+             * @description Today, if left out
+             */
+            moved_on?: string | null;
+            /**
+             * Reason
+             * @description Needed to replace one they have. `moved` ends it the day before `moved_on`, so those calls stay theirs; `correction` means it was never theirs.
+             */
+            reason?: ("moved" | "correction") | null;
+            /**
+             * Starts On
+             * @description For a first link: count calls only from this day
+             */
+            starts_on?: string | null;
+            /** Vicidial User Id */
+            vicidial_user_id: string | null;
+        };
+        /** DialerListResponse */
+        DialerListResponse: {
+            /** Items */
+            items: components["schemas"]["DialerItem"][];
+            /**
+             * Server Ip
+             * @description The address this server calls from, for a dialer's firewall to allow
+             */
+            server_ip: string | null;
         };
         /** DispositionCaptureRequest */
         DispositionCaptureRequest: {
@@ -3106,6 +3873,60 @@ export interface components {
              * @description Whether capturing this outcome places the lead's phone on the company-wide do-not-call list (Ticket 19).
              */
             suppresses_phone: boolean;
+        };
+        /** DispositionRow */
+        DispositionRow: {
+            agent: components["schemas"]["StatsAgent"];
+            /**
+             * Bucket End
+             * Format: date
+             */
+            bucket_end: string;
+            /**
+             * Bucket Start
+             * Format: date
+             */
+            bucket_start: string;
+            /** Calls */
+            calls: number;
+            /** Conversion Rate */
+            conversion_rate: number | null;
+            /** Data Complete */
+            data_complete: boolean;
+            /** Sales */
+            sales: number;
+            /** Statuses */
+            statuses: {
+                [key: string]: number;
+            };
+            /** Transfer Rate */
+            transfer_rate: number | null;
+            /**
+             * Transfers
+             * @description Calls with one of their dialer's transfer statuses
+             */
+            transfers: number;
+        };
+        /** DispositionsResponse */
+        DispositionsResponse: {
+            /** Items */
+            items: components["schemas"]["DispositionRow"][];
+            /** Limit */
+            limit: number;
+            meta: components["schemas"]["StatsMeta"];
+            /** Offset */
+            offset: number;
+            /** Sale Statuses */
+            sale_statuses: string[];
+            /** Statuses */
+            statuses: components["schemas"]["StatusTotal"][];
+            summary: components["schemas"]["CallsSummary"];
+            /** Total */
+            total: number;
+            /** Transfer Statuses */
+            transfer_statuses: string[];
+            /** @description Null for a team or a person */
+            unlinked: components["schemas"]["UnlinkedCalls"] | null;
         };
         /** DuplicatePhoneListResponse */
         DuplicatePhoneListResponse: {
@@ -3356,6 +4177,11 @@ export interface components {
             timezone: string;
             /** Transferred */
             transferred: number;
+        };
+        /** IgnoreRequest */
+        IgnoreRequest: {
+            /** Ignored */
+            ignored: boolean;
         };
         /** InboundEventListResponse */
         InboundEventListResponse: {
@@ -3625,6 +4451,30 @@ export interface components {
             email?: string | null;
             /** Name */
             name: string;
+        };
+        /** KnownId */
+        KnownId: {
+            /**
+             * Calls
+             * @description In the last 30 days
+             */
+            calls: number;
+            /** Ignored */
+            ignored: boolean;
+            /** Last Active */
+            last_active: string | null;
+            /**
+             * User Id
+             * @description Whose it is now
+             */
+            user_id: string | null;
+            /** Vicidial User Id */
+            vicidial_user_id: string;
+        };
+        /** KnownIdsResponse */
+        KnownIdsResponse: {
+            /** Items */
+            items: components["schemas"]["KnownId"][];
         };
         /**
          * LeadBulkRowResult
@@ -4104,6 +4954,50 @@ export interface components {
              * @description VIN. Required when license_plate is omitted.
              */
             vin?: string | null;
+        };
+        /** LinkFileChange */
+        LinkFileChange: {
+            /** After */
+            after: string;
+            /**
+             * Before
+             * @description Such as "Dialer 1, 1001"; null when they have none
+             */
+            before: string | null;
+            /** Name */
+            name: string;
+            /** Row */
+            row: number;
+            /** Username */
+            username: string;
+        };
+        /**
+         * LinkFileCheck
+         * @description What an uploaded list would do. Nothing is saved while there are problems.
+         */
+        LinkFileCheck: {
+            /**
+             * Changed
+             * @description People whose dialer user ID changes
+             */
+            changed: number;
+            /** Changes */
+            changes: components["schemas"]["LinkFileChange"][];
+            /** File Name */
+            file_name: string;
+            /**
+             * New
+             * @description People getting a dialer user ID
+             */
+            new: number;
+            /** Notes */
+            notes: components["schemas"]["UploadNote"][];
+            /** Problems */
+            problems: components["schemas"]["UploadProblem"][];
+            /** Rows */
+            rows: number;
+            /** Unchanged */
+            unchanged: number;
         };
         /** LiveStatusResponse */
         LiveStatusResponse: {
@@ -4629,6 +5523,13 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** QueueCount */
+        QueueCount: {
+            /** Calls */
+            calls: number;
+            /** Id */
+            id: string;
+        };
         /** ReadinessResponse */
         ReadinessResponse: {
             /** Checks */
@@ -5003,6 +5904,16 @@ export interface components {
             /** Total Payment */
             total_payment: string;
         };
+        /** SaveLinksRequest */
+        SaveLinksRequest: {
+            /** Changes */
+            changes: components["schemas"]["AgentLinkChange"][];
+        };
+        /** SaveLinksResponse */
+        SaveLinksResponse: {
+            /** Changed */
+            changed: number;
+        };
         /**
          * ScreenshotItem
          * @description One Print Screen press, with who pressed it.
@@ -5133,6 +6044,256 @@ export interface components {
             teams: {
                 [key: string]: string;
             };
+        };
+        /**
+         * StatsAgent
+         * @description Somebody, with the dialer and ID they have now; or a dialer user who is nobody.
+         */
+        StatsAgent: {
+            /** Active */
+            active: boolean | null;
+            /**
+             * Dialer Id
+             * Format: uuid
+             */
+            dialer_id: string;
+            /** Dialer Name */
+            dialer_name: string | null;
+            /** Name */
+            name: string | null;
+            /** Team Id */
+            team_id: string | null;
+            /** Team Name */
+            team_name: string | null;
+            /** User Id */
+            user_id: string | null;
+            /** Vicidial User Id */
+            vicidial_user_id: string;
+        };
+        /** StatsMeta */
+        StatsMeta: {
+            /** Data Complete */
+            data_complete: boolean;
+            /** Dialers */
+            dialers: components["schemas"]["DialerCoverage"][];
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Granularity
+             * @enum {string}
+             */
+            granularity: "day" | "week" | "month" | "range";
+            /** Last Synced At */
+            last_synced_at: string | null;
+            /**
+             * Source
+             * @default vicidial_api
+             * @constant
+             */
+            source: "vicidial_api";
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * Stat Date Basis
+             * @default dialer_server_tz
+             * @constant
+             */
+            stat_date_basis: "dialer_server_tz";
+        };
+        /** StatusCalls */
+        StatusCalls: {
+            /** Calls */
+            calls: number;
+            /** Code */
+            code: string;
+        };
+        /** StatusTotal */
+        StatusTotal: {
+            /** Call Count */
+            call_count: number;
+            /** Status */
+            status: string;
+        };
+        /** SyncDayItem */
+        SyncDayItem: {
+            /** Attempts */
+            attempts: number;
+            /**
+             * Dialer Id
+             * Format: uuid
+             */
+            dialer_id: string;
+            /** Error Code */
+            error_code: string | null;
+            /**
+             * Last Attempt At
+             * Format: date-time
+             */
+            last_attempt_at: string;
+            /** Last Success At */
+            last_success_at: string | null;
+            /**
+             * Stat Date
+             * Format: date
+             */
+            stat_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "partial" | "failed";
+        };
+        /** SyncJob */
+        SyncJob: {
+            /**
+             * Dialer Id
+             * Format: uuid
+             */
+            dialer_id: string;
+            /** Job Id */
+            job_id: string;
+        };
+        /** SyncRangeRequest */
+        SyncRangeRequest: {
+            /**
+             * Dialer Id
+             * @description One dialer; every one if left out
+             */
+            dialer_id?: string | null;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
+        /**
+         * SyncRangeResponse
+         * @description One request, however many dialers and runs it takes.
+         *
+         *     A day of the range is done on a dialer once that day's `last_attempt_at` is
+         *     `requested_at` or later.
+         */
+        SyncRangeResponse: {
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Jobs */
+            jobs: components["schemas"]["SyncJob"][];
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
+        /**
+         * SyncRequestRef
+         * @description The Sync now a run belongs to.
+         */
+        SyncRequestRef: {
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+        };
+        /** SyncRunItem */
+        SyncRunItem: {
+            /** Dialer Id */
+            dialer_id: string | null;
+            /** Dialer Version */
+            dialer_version: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Function */
+            function: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description Null for a scheduled run */
+            request: components["schemas"]["SyncRequestRef"] | null;
+            /** Rows Written */
+            rows_written: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "ok" | "partial" | "failed";
+            /**
+             * Window End
+             * Format: date
+             */
+            window_end: string;
+            /**
+             * Window Start
+             * Format: date
+             */
+            window_start: string;
+        };
+        /** SyncRunsResponse */
+        SyncRunsResponse: {
+            /** Days */
+            days: components["schemas"]["SyncDayItem"][];
+            /** Failed Runs 24H */
+            failed_runs_24h: number;
+            /** Last Synced At */
+            last_synced_at: string | null;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Runs */
+            runs: components["schemas"]["SyncRunItem"][];
+            /** Sync Enabled */
+            sync_enabled: boolean;
+            /** Total */
+            total: number;
         };
         /** TeamCreateRequest */
         TeamCreateRequest: {
@@ -5274,6 +6435,40 @@ export interface components {
             active?: boolean | null;
             /** Name */
             name?: string | null;
+        };
+        /** TestDialerRequest */
+        TestDialerRequest: {
+            /** Api Password */
+            api_password?: string | null;
+            /** Api User */
+            api_user: string;
+            /** Base Url */
+            base_url: string;
+            /**
+             * Dialer Id
+             * @description Try a saved dialer with its saved password
+             */
+            dialer_id?: string | null;
+        };
+        /**
+         * TestDialerResponse
+         * @description What the dialer said. The counts are its last 90 days.
+         */
+        TestDialerResponse: {
+            /** Campaigns */
+            campaigns: string[];
+            /** Error Code */
+            error_code: string | null;
+            /** Ingroups */
+            ingroups: components["schemas"]["QueueCount"][];
+            /** Ok */
+            ok: boolean;
+            /** Statuses */
+            statuses: components["schemas"]["StatusCalls"][];
+            /** Timezone Differs */
+            timezone_differs: boolean;
+            /** Version */
+            version: string | null;
         };
         /** TicketResponse */
         TicketResponse: {
@@ -5441,6 +6636,84 @@ export interface components {
              */
             updated_at: string;
         };
+        /** UnlinkedCaller */
+        UnlinkedCaller: {
+            /** Calls */
+            calls: number;
+            /**
+             * Dialer Id
+             * Format: uuid
+             */
+            dialer_id: string;
+            /** Dialer Name */
+            dialer_name: string;
+            /** Vicidial User Id */
+            vicidial_user_id: string;
+        };
+        /**
+         * UnlinkedCalls
+         * @description Calls by dialer users linked to nobody, so in nobody's row.
+         */
+        UnlinkedCalls: {
+            /** Calls */
+            calls: number;
+            /**
+             * Ids
+             * @description Busiest first, without the ignored ones
+             */
+            ids: components["schemas"]["UnlinkedCaller"][];
+        };
+        /** UnlinkedId */
+        UnlinkedId: {
+            /**
+             * Calls
+             * @description In the last 30 days
+             */
+            calls: number;
+            /**
+             * Dialer Id
+             * Format: uuid
+             */
+            dialer_id: string;
+            /** Dialer Name */
+            dialer_name: string;
+            /** Last Active */
+            last_active: string | null;
+            /** Vicidial User Id */
+            vicidial_user_id: string;
+        };
+        /** UnlinkedResponse */
+        UnlinkedResponse: {
+            /** Items */
+            items: components["schemas"]["UnlinkedId"][];
+        };
+        /**
+         * UpdateDialerRequest
+         * @description Only what is sent is changed. A new address needs the password again.
+         */
+        UpdateDialerRequest: {
+            /** Active */
+            active?: boolean | null;
+            /**
+             * Api Password
+             * @description Leave it out to keep the saved one
+             */
+            api_password?: string | null;
+            /** Api User */
+            api_user?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Closer Ingroups */
+            closer_ingroups?: string[] | null;
+            /** Fronter Statuses */
+            fronter_statuses?: string[] | null;
+            /** History From */
+            history_from?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Sale Statuses */
+            sale_statuses?: string[] | null;
+        };
         /**
          * UpdateMeRequest
          * @description What a signed-in user may change about their own account.
@@ -5457,6 +6730,8 @@ export interface components {
         UpdateUserRequest: {
             /** Active */
             active?: boolean | null;
+            /** @description Their dialer and ID there (requires stats.vicidial.config). Leave it out to keep what they have; send it with both null to unlink them. */
+            dialer_link?: components["schemas"]["DialerLinkChange"] | null;
             /**
              * Email
              * @description Super Admin only: where Forgot password sends a link. null removes it; leave it out to keep it.
@@ -5471,6 +6746,11 @@ export interface components {
              * @description Super Admin only: moves the user to this team, saved with the rest of the change. Leave it out to keep their team.
              */
             team_id?: string | null;
+            /**
+             * Vicidial User Id
+             * @description No longer read: use dialer_link. null clears it; leave it out to keep it.
+             */
+            vicidial_user_id?: string | null;
         };
         /**
          * UploadNote
@@ -5520,6 +6800,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** @description Their dialer and ID there. Only on the users list and its changes. */
+            dialer_link?: components["schemas"]["DialerLink"] | null;
             /** Email */
             email?: string | null;
             /**
@@ -5547,6 +6829,11 @@ export interface components {
             timezone: "America/New_York" | "Asia/Karachi";
             /** Username */
             username: string;
+            /**
+             * Vicidial User Id
+             * @description No longer read: see dialer_link.
+             */
+            vicidial_user_id?: string | null;
         };
         /** UserUploadCheck */
         UserUploadCheck: {
@@ -5635,6 +6922,786 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_dialers_admin_dialers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DialerListResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    add_dialer_admin_dialers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDialerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DialerItem"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_agents_admin_dialers_agents_get: {
+        parameters: {
+            query?: {
+                dialer_id?: string | null;
+                team_id?: string | null;
+                linked?: boolean | null;
+                search?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentListResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    save_links_admin_dialers_agents_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveLinksRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveLinksResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    download_links_admin_dialers_agents_file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The .xlsx file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    save_links_file_admin_dialers_agents_file_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_save_links_file_admin_dialers_agents_file_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkFileCheck"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    check_links_file_admin_dialers_agents_file_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_check_links_file_admin_dialers_agents_file_check_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkFileCheck"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    test_dialer_admin_dialers_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestDialerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestDialerResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_unlinked_admin_dialers_unlinked_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnlinkedResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    change_dialer_admin_dialers__dialer_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dialer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDialerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DialerItem"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_ids_admin_dialers__dialer_id__ids_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dialer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnownIdsResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    ignore_id_admin_dialers__dialer_id__ignored__vicidial_user_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dialer_id: string;
+                vicidial_user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IgnoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_agents_admin_vicidial_stats_agents_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                granularity?: "day" | "week" | "month" | "range";
+                campaign_id?: string | null;
+                user_id?: string | null;
+                team_id?: string | null;
+                dialer_id?: string | null;
+                include_unmapped?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentsResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_closers_admin_vicidial_stats_closers_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                granularity?: "day" | "week" | "month" | "range";
+                denominator?: "handled" | "all";
+                ingroup_id?: string | null;
+                user_id?: string | null;
+                team_id?: string | null;
+                dialer_id?: string | null;
+                include_unmapped?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClosersResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_conversion_admin_vicidial_stats_conversion_get: {
+        parameters: {
+            query: {
+                scope: "fronter" | "closer";
+                start: string;
+                end: string;
+                granularity?: "day" | "week" | "month" | "range";
+                campaign_id?: string | null;
+                ingroup_id?: string | null;
+                user_id?: string | null;
+                team_id?: string | null;
+                dialer_id?: string | null;
+                include_unmapped?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_dispositions_admin_vicidial_stats_dispositions_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                granularity?: "day" | "week" | "month" | "range";
+                campaign_id?: string | null;
+                ingroup_id?: string | null;
+                user_id?: string | null;
+                team_id?: string | null;
+                dialer_id?: string | null;
+                include_unmapped?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispositionsResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    request_sync_admin_vicidial_stats_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncRangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncRangeResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_sync_runs_admin_vicidial_stats_sync_runs_get: {
+        parameters: {
+            query?: {
+                start?: string | null;
+                end?: string | null;
+                dialer_id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncRunsResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     accept_invitation_auth_invitations_accept_post: {
         parameters: {
             query?: never;

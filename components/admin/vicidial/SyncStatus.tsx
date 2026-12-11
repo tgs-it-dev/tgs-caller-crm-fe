@@ -7,7 +7,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { formatInstant, formatDayRange } from '@/lib/format'
 import type { DateRange } from '@/lib/reporting'
 import { withSession } from '@/lib/session'
-import { syncRefusal, triggerSync, type SyncStatus } from '@/lib/vicidialStats'
+import { lastSyncFailed, startSync, syncRefusal, type SyncStatus, type SyncWatch } from '@/lib/vicidialStats'
 
 export type SyncState =
   | { status: 'loading' }
@@ -15,7 +15,7 @@ export type SyncState =
   | { status: 'unconfigured' }
   | { status: 'error' }
 
-/** When the figures were last brought over, and whether anything failed since. */
+/** When the figures were last brought over, and whether the newest try failed. */
 export function SyncChip({ state }: { state: SyncState }) {
   if (state.status === 'loading') return <span className="text-sm text-slate">Checking sync…</span>
   if (state.status === 'unconfigured') return <Badge tone="amber">Not configured</Badge>
@@ -24,13 +24,9 @@ export function SyncChip({ state }: { state: SyncState }) {
   return (
     <span className="inline-flex flex-wrap items-center justify-end gap-2 text-sm text-body-text">
       <span>
-        {sync.last_synced_at ? `Last synced ${formatInstant(sync.last_synced_at)}` : 'Not synced yet'}
+        {sync.last_synced_at ? `Updated ${formatInstant(sync.last_synced_at)}` : 'Not synced yet'}
       </span>
-      {sync.failed_runs_24h > 0 && (
-        <Badge tone="red">
-          {sync.failed_runs_24h} failed {sync.failed_runs_24h === 1 ? 'run' : 'runs'} in 24 hours
-        </Badge>
-      )}
+      {lastSyncFailed(sync) && <Badge tone="red">Last sync failed</Badge>}
       {!sync.sync_enabled && <Badge>Sync off</Badge>}
     </span>
   )
@@ -42,14 +38,17 @@ export function SyncChip({ state }: { state: SyncState }) {
  */
 export function SyncDialog({
   range,
+  dialer,
   syncEnabled,
   onClose,
   onQueued,
 }: {
   range: DateRange
+  /** The one the page is narrowed to; null fetches from every dialer. */
+  dialer: { id: string; name: string } | null
   syncEnabled: boolean
   onClose: () => void
-  onQueued: () => void
+  onQueued: (watch: SyncWatch) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -58,8 +57,7 @@ export function SyncDialog({
     setBusy(true)
     setProblem(null)
     try {
-      await withSession((token) => triggerSync(range, token))
-      onQueued()
+      onQueued(await withSession((token) => startSync(range, dialer?.id ?? null, token)))
     } catch (err) {
       setProblem(syncRefusal(err))
       setBusy(false)
@@ -91,8 +89,8 @@ export function SyncDialog({
     >
       <div className="space-y-3 text-sm leading-[150%] text-body-text">
         <p>
-          Fetch {formatDayRange(range.start, range.end)} from the dialer again. It runs in the
-          background, and the figures here update once it finishes.
+          Fetch {formatDayRange(range.start, range.end)} from {dialer?.name ?? 'the dialer'} again. It runs in the
+          background, and the figures here update by themselves.
         </p>
         {!syncEnabled && (
           <p role="alert" className="text-status-red">
