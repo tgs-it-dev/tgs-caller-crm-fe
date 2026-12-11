@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { AuthError } from '@/lib/auth'
 import {
-  otherCount,
-  statusName,
+  callResults,
+  lastSyncFailed,
   problemOf,
   rangeProblem,
   readFilters,
   runningSync,
   statsQuery,
-  statusColumns,
   syncProgress,
   type SyncRun,
   type SyncStatus,
@@ -20,7 +19,7 @@ describe('the filters in the URL', () => {
   it('reads every value it can trust and falls back on the rest', () => {
     const filters = readFilters(
       new URLSearchParams(
-        'view=closers&start=2026-11-01&end=2026-11-30&granularity=week&stage=closer&dialer=d-1&team_id=t-1&agent_id=u-9&page=2&unmapped=1'
+        'view=closers&start=2026-11-01&end=2026-11-30&granularity=week&dialer=d-1&team_id=t-1&agent_id=u-9&page=2'
       ),
       NOW
     )
@@ -29,38 +28,34 @@ describe('the filters in the URL', () => {
       start: '2026-11-01',
       end: '2026-11-30',
       granularity: 'week',
-      stage: 'closer',
       dialerId: 'd-1',
       teamId: 't-1',
       agentId: 'u-9',
-      includeUnmapped: true,
       page: 2,
     })
 
     const junk = readFilters(
-      new URLSearchParams('view=x&start=2026-02-30&end=nope&granularity=year&stage=qa&team_id=a%20b&agent_id=../x&page=-3'),
+      new URLSearchParams('view=conversion&start=2026-02-30&end=nope&granularity=year&team_id=a%20b&agent_id=../x&page=-3'),
       NOW
     )
     expect(junk).toEqual({
-      view: 'dispositions',
+      view: 'agents',
       start: '2026-12-01',
       end: '2026-12-10',
-      granularity: 'month',
-      stage: 'fronter',
+      granularity: 'range',
       dialerId: null,
       teamId: null,
       agentId: null,
-      includeUnmapped: false,
       page: 0,
     })
   })
 
   it('builds the query each read sends', () => {
     const base = readFilters(new URLSearchParams('start=2026-11-16&end=2026-11-18'), NOW)
-    expect(statsQuery(base).toString()).toBe('start=2026-11-16&end=2026-11-18&granularity=month')
-    const narrowed = { ...base, dialerId: 'd-1', teamId: 't-1', agentId: 'u-9', includeUnmapped: true }
-    expect(statsQuery(narrowed, { scope: 'closer' }).toString()).toBe(
-      'start=2026-11-16&end=2026-11-18&granularity=month&scope=closer&dialer_id=d-1&team_id=t-1&user_id=u-9&include_unmapped=true'
+    expect(statsQuery(base).toString()).toBe('start=2026-11-16&end=2026-11-18&granularity=range')
+    const narrowed = { ...base, dialerId: 'd-1', teamId: 't-1', agentId: 'u-9' }
+    expect(statsQuery(narrowed, { limit: '50' }).toString()).toBe(
+      'start=2026-11-16&end=2026-11-18&granularity=range&limit=50&dialer_id=d-1&team_id=t-1&user_id=u-9'
     )
   })
 
@@ -75,18 +70,25 @@ describe('the filters in the URL', () => {
   })
 })
 
-describe('status columns', () => {
-  it('shows the API top eight in its order and folds the rest into Other', () => {
-    const statuses = 'XFER NA N NI DROP CALLBK RAXFER B AA AB DNC'
-      .split(' ')
-      .map((status, index) => ({ status, call_count: 100 - index }))
-    const { shown, folded } = statusColumns(statuses)
-    expect(shown).toEqual(['XFER', 'NA', 'N', 'NI', 'DROP', 'CALLBK', 'RAXFER', 'B'])
-    expect(folded).toEqual(['AA', 'AB', 'DNC'])
-    expect(otherCount({ statuses: { AA: 2, DNC: 3, XFER: 40 } }, folded)).toBe(5)
-    // VICIdial's own codes say what they mean; a dialer's custom ones stay bare.
-    expect(statusName('B')).toBe('Busy')
-    expect(statusName('RAXFER')).toBeNull()
+describe('how calls ended', () => {
+  it('puts a name to each code, most calls first, and leaves one it does not know as it is', () => {
+    const report = { sale_statuses: ['SALE', 'SOLD'], transfer_statuses: ['XFER', 'RAXFER'] }
+    expect(callResults({ statuses: { DNQ: 1, B: 2, RAXFER: 5, SOLD: 3 } }, report)).toEqual([
+      { code: 'RAXFER', name: 'Transferred', count: 5 },
+      { code: 'SOLD', name: 'Sale', count: 3 },
+      { code: 'B', name: 'Busy', count: 2 },
+      { code: 'DNQ', name: null, count: 1 },
+    ])
+  })
+})
+
+describe('the last sync', () => {
+  it('has failed only if a dialer\'s newest finished one did', () => {
+    const runs = (...list: [string, SyncRun['status']][]) => ({
+      runs: list.map(([dialer_id, status]) => ({ dialer_id, status }) as SyncRun),
+    })
+    expect(lastSyncFailed(runs(['east', 'running'], ['east', 'ok'], ['east', 'failed']))).toBe(false)
+    expect(lastSyncFailed(runs(['east', 'ok'], ['west', 'failed'], ['west', 'ok']))).toBe(true)
   })
 })
 

@@ -6,18 +6,18 @@ import {
   dialerToday,
   rangeDays,
   type CloserRow,
-  type ConversionReport,
   type DialerAgent,
   type DispositionRow,
   type Granularity,
   type StatsMeta,
   type SyncStatus,
+  type UnlinkedCalls,
 } from '../lib/vicidialStats'
 
 // Mock of `/admin/vicidial/stats/*`, over the same mock users and teams, with
 // the awkward cases the real data will have: zero-call rows (null rates),
-// partial days, a failed day (502), an unmapped dialer user, calls no agent
-// took, more than eight statuses and a closer on another team's in-group.
+// partial days, a failed day (502), a dialer user linked to nobody, calls no
+// agent took, plenty of statuses and a closer on another team's in-group.
 // Status codes are the test dialer's own. No customer data.
 //
 // The dialers are mocks/dialers.ts's: East and West bring calls in, and South has
@@ -39,7 +39,6 @@ export type VicidialMockContext = {
 
 const SALE = ['SALE', 'PSALE']
 const FRONTER = ['XFER', 'RAXFER']
-// More than eight, so the table folds some into Other.
 const CAMPAIGN_STATUSES = ['XFER', 'NA', 'N', 'NI', 'DROP', 'CALLBK', 'RAXFER', 'B', 'AA', 'AB', 'DNC', 'SALE']
 const CLOSER_INGROUP = 'sales'
 const UNMAPPED_ID = '1009'
@@ -122,6 +121,7 @@ function storedDay(day: string, dialerUsers: { id: string; fronter: boolean; clo
 }
 
 function bucketOf(day: string, granularity: Granularity, start: string, end: string): [string, string] {
+  if (granularity === 'range') return [start, end]
   if (granularity === 'day') return [day, day]
   if (granularity === 'week') {
     const monday = shift(day, -((weekday(day) + 6) % 7))
@@ -179,7 +179,7 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
       return refuse(422, `at most ${MAX_RANGE_DAYS} days`, 'stats.vicidial.range_too_large')
     }
     const asked = url.searchParams.get('granularity')
-    const granularity: Granularity = asked === 'week' || asked === 'month' ? asked : 'day'
+    const granularity: Granularity = asked === 'week' || asked === 'month' || asked === 'range' ? asked : 'day'
     const failed = days(start, end).filter((day) => dayState(day, today) === 'failed')
     if (failed.length > 0) {
       return refuse(502, `The sync for ${failed.join(', ')} failed and has not succeeded since.`, 'stats.vicidial.sync_failed')
@@ -203,8 +203,9 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
       })),
       { id: UNMAPPED_ID, fronter: true, closer: false, person: undefined },
     ]
-    const includeUnmapped = scope.superAdmin && url.searchParams.get('include_unmapped') === 'true'
     const userId = url.searchParams.get('user_id')
+    // Nobody's calls are for a Super Admin who asked for no team and no person.
+    const everyone = scope.superAdmin && !scope.teamId && !userId
     const dialerId = url.searchParams.get('dialer_id')
     const dialerOf = (id: string): string => {
       const person = linked.get(id)
@@ -226,17 +227,35 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
     const allowed = (id: string) => {
       const person = linked.get(id)
       if (dialerId && dialerOf(id) !== dialerId) return false
-      if (!person) return includeUnmapped && !userId
+      if (!person) return everyone
       if (userId && person.id !== userId) return false
       if (scope.teamId && person.team_id !== scope.teamId) return false
       return true
     }
-    const rows = days(start, end)
+    const all = days(start, end)
       .flatMap((day) => storedDay(day, dialerUsers))
       .filter((row) => allowed(row.agent))
+    const rows = all.filter((row) => linked.has(row.agent))
     // The inactive closer took no calls in the range: a row of zeros, so its rate is null.
     const idle = [...linked.entries()].find(([, person]) => !person.active)
-    return { rows, agentOf, idle: idle && allowed(idle[0]) ? idle[0] : null }
+    /** Calls in nobody's row, by the dialer user who made them. */
+    const unlinkedIn = (list: typeof all): UnlinkedCalls | null => {
+      if (!everyone) return null
+      const made = new Map<string, number>()
+      for (const row of list) {
+        if (row.agent && !linked.has(row.agent)) made.set(row.agent, (made.get(row.agent) ?? 0) + total(row.statuses))
+      }
+      return {
+        calls: [...made.values()].reduce((a, b) => a + b, 0),
+        ids: [...made].map(([id, calls]) => ({
+          dialer_id: dialerOf(id),
+          dialer_name: agentOf(id).dialer_name ?? '',
+          vicidial_user_id: id,
+          calls,
+        })),
+      }
+    }
+    return { all, rows, everyone, unlinkedIn, agentOf, idle: idle && allowed(idle[0]) ? idle[0] : null }
   }
 
   function meta(url: URL, start: string, end: string, granularity: Granularity, today: string): StatsMeta {
@@ -290,7 +309,7 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
       const ready = prep(req)
       if (!ready.ok) return res(ctx2.status(ready.status), ctx2.json(ready.body))
       const { superAdmin, teamId, start, end, granularity, today } = ready
-      const { rows, agentOf, idle } = visible(req.url, { superAdmin, teamId }, start, end)
+      const { all, rows, everyone, unlinkedIn, agentOf, idle } = visible(req.url, { superAdmin, teamId }, start, end)
       const buckets = new Map<string, DispositionRow>()
       const add = (agent: string, day: string, statuses: Record<string, number>) => {
         const [bucketStart, bucketEnd] = bucketOf(day, granularity, start, end)
@@ -303,6 +322,8 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
             agent: agentOf(agent),
             calls: 0,
             statuses: {},
+            transfers: 0,
+            transfer_rate: null,
             sales: 0,
             conversion_rate: null,
             data_complete: true,
@@ -317,7 +338,15 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
         .map((row) => {
           const calls = total(row.statuses)
           const sales = pick(row.statuses, SALE)
-          return { ...row, calls, sales, conversion_rate: rate(sales, calls) }
+          const transfers = pick(row.statuses, FRONTER)
+          return {
+            ...row,
+            calls,
+            transfers,
+            transfer_rate: rate(transfers, calls),
+            sales,
+            conversion_rate: rate(sales, calls),
+          }
         })
         .sort(
           (a, b) =>
@@ -331,9 +360,31 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
       const statuses = [...counts.entries()]
         .map(([status, call_count]) => ({ status, call_count }))
         .sort((a, b) => b.call_count - a.call_count || a.status.localeCompare(b.status))
+      const sum = (list: typeof all, codes?: string[]) =>
+        list.reduce((n, row) => n + (codes ? pick(row.statuses, codes) : total(row.statuses)), 0)
+      const taken = all.filter((row) => row.agent !== '')
+      const untaken = all.filter((row) => row.agent === '')
+      const summary = {
+        calls: sum(all),
+        handled: sum(taken),
+        transfers: sum(taken, FRONTER),
+        transfer_rate: rate(sum(taken, FRONTER), sum(taken)),
+        sales: sum(taken, SALE),
+        conversion_rate: rate(sum(taken, SALE), sum(taken)),
+        no_agent: everyone ? sum(untaken) : null,
+        dropped: everyone ? sum(untaken, ['DROP', 'XDROP']) : null,
+      }
       return res(
         ctx2.status(200),
-        ctx2.json({ meta: meta(req.url, start, end, granularity, today), sale_statuses: SALE, statuses, ...page(items, req.url) })
+        ctx2.json({
+          meta: meta(req.url, start, end, granularity, today),
+          summary,
+          unlinked: unlinkedIn(all),
+          transfer_statuses: FRONTER,
+          sale_statuses: SALE,
+          statuses,
+          ...page(items, req.url),
+        })
       )
     }),
 
@@ -344,7 +395,8 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
       const ready = prep(req)
       if (!ready.ok) return res(ctx2.status(ready.status), ctx2.json(ready.body))
       const { superAdmin, teamId, start, end, granularity, today } = ready
-      const { rows, agentOf } = visible(req.url, { superAdmin, teamId }, start, end)
+      const { all, rows, unlinkedIn, agentOf } = visible(req.url, { superAdmin, teamId }, start, end)
+      const onQueues = all.filter((row) => row.kind === 'ingroup')
       const buckets = new Map<string, CloserRow>()
       rows
         .filter((row) => row.kind === 'ingroup')
@@ -386,59 +438,21 @@ export function vicidialStatsHandlers(ctx: VicidialMockContext) {
         )
       return res(
         ctx2.status(200),
-        ctx2.json({ meta: meta(req.url, start, end, granularity, today), denominator: 'handled', ...page(items, req.url) })
+        ctx2.json({
+          meta: meta(req.url, start, end, granularity, today),
+          summary: {
+            calls_handled: onQueues.reduce((n, row) => n + total(row.statuses), 0),
+            sales: onQueues.reduce((n, row) => n + pick(row.statuses, SALE), 0),
+            success_rate: rate(
+              onQueues.reduce((n, row) => n + pick(row.statuses, SALE), 0),
+              onQueues.reduce((n, row) => n + total(row.statuses), 0)
+            ),
+          },
+          unlinked: unlinkedIn(onQueues),
+          denominator: 'handled',
+          ...page(items, req.url),
+        })
       )
-    }),
-
-    rest.get('/admin/vicidial/stats/conversion', (req, res, ctx2) => {
-      const scope = req.url.searchParams.get('scope')
-      if (scope !== 'fronter' && scope !== 'closer') {
-        return res(ctx2.status(422), ctx2.json(body('scope must be fronter or closer', 'validation_error')))
-      }
-      const ready = prep(req)
-      if (!ready.ok) return res(ctx2.status(ready.status), ctx2.json(ready.body))
-      const { superAdmin, teamId, start, end, granularity, today } = ready
-      const { rows, agentOf } = visible(req.url, { superAdmin, teamId }, start, end)
-      const closer = scope === 'closer'
-      const counted = closer ? SALE : FRONTER
-      const relevant = rows.filter((row) => row.kind === (closer ? 'ingroup' : 'campaign') && row.agent !== '')
-      const figure = (list: typeof relevant) => {
-        const numerator = list.reduce((sum, row) => sum + pick(row.statuses, counted), 0)
-        const denominator = list.reduce((sum, row) => sum + total(row.statuses), 0)
-        return { numerator, denominator, rate: rate(numerator, denominator) }
-      }
-      const byBucket = new Map<string, typeof relevant>()
-      relevant.forEach((row) => {
-        const key = bucketOf(row.day, granularity, start, end).join(':')
-        byBucket.set(key, [...(byBucket.get(key) ?? []), row])
-      })
-      const byTeam = new Map<string, typeof relevant>()
-      relevant.forEach((row) => {
-        const team = agentOf(row.agent).team_id
-        if (team) byTeam.set(team, [...(byTeam.get(team) ?? []), row])
-      })
-      const teamName = new Map(ctx.teams().map((team) => [team.id, team.name]))
-      const report: ConversionReport = {
-        meta: meta(req.url, start, end, granularity, today),
-        scope,
-        statuses_counted: counted,
-        overall: {
-          ...figure(relevant),
-          transfers_in: closer
-            ? relevant.reduce((sum, row) => sum + Math.max(0, total(row.statuses) - (seed(row.day, row.agent, 'did') % 2)), 0)
-            : null,
-        },
-        by_bucket: [...byBucket.entries()]
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([key, list]) => {
-            const [bucket_start, bucket_end] = key.split(':')
-            return { bucket_start, bucket_end, ...figure(list) }
-          }),
-        by_team: [...byTeam.entries()]
-          .map(([team_id, list]) => ({ team_id, team_name: teamName.get(team_id) ?? 'Team', ...figure(list) }))
-          .sort((a, b) => a.team_name.localeCompare(b.team_name)),
-      }
-      return res(ctx2.status(200), ctx2.json(report))
     }),
 
     rest.get('/admin/vicidial/stats/agents', (req, res, ctx2) => {

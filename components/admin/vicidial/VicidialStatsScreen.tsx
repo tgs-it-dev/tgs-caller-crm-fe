@@ -4,15 +4,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { DateRangePicker } from '@/components/admin/DateRangePicker'
+import { AgentsView } from '@/components/admin/vicidial/AgentsView'
 import { ClosersView } from '@/components/admin/vicidial/ClosersView'
-import { ConversionView } from '@/components/admin/vicidial/ConversionView'
-import { DispositionsView } from '@/components/admin/vicidial/DispositionsView'
 import { Notice } from '@/components/admin/vicidial/parts'
 import { SyncProgress, syncOutcome } from '@/components/admin/vicidial/SyncProgress'
 import { SyncChip, SyncDialog, type SyncState } from '@/components/admin/vicidial/SyncStatus'
 import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
 import { Button } from '@/components/ui/Button'
-import { Checkbox } from '@/components/ui/Checkbox'
 import { PageShell } from '@/components/ui/PageShell'
 import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
@@ -28,16 +26,16 @@ import { listUsers, type User } from '@/lib/users'
 import {
   GRANULARITIES,
   PAGE_SIZE,
-  STAGES,
   VIEWS,
   daysDone,
   dialerGaps,
   dialerToday,
   fetchAgentDispositions,
   fetchCloserPerformance,
-  fetchConversion,
   fetchSyncRuns,
   periodLabel,
+  presetOf,
+  presetRange,
   problemOf,
   rangeProblem,
   readFilters,
@@ -45,9 +43,9 @@ import {
   stillSyncing,
   syncProgress,
   type CloserReport,
-  type ConversionReport,
   type DialersProgress,
   type DispositionsReport,
+  type Preset,
   type StatsFilters,
   type StatsProblem,
   type SyncStatus,
@@ -55,9 +53,8 @@ import {
 } from '@/lib/vicidialStats'
 
 type Loaded =
-  | { view: 'dispositions'; report: DispositionsReport }
+  | { view: 'agents'; report: DispositionsReport }
   | { view: 'closers'; report: CloserReport }
-  | { view: 'conversion'; report: ConversionReport }
 
 type LoadState =
   | { status: 'loading'; previous: Loaded | null }
@@ -66,6 +63,13 @@ type LoadState =
 
 // How often the sync's state is read, only while the tab is showing. It comes
 // from our own server's tables and never reaches the dialer.
+const PERIODS: readonly { value: Preset | 'custom'; label: string }[] = [
+  { value: 'today', label: 'Today' },
+  { value: 'week', label: 'This week' },
+  { value: 'month', label: 'This month' },
+  { value: 'custom', label: 'Custom' },
+]
+
 const POLL_MS = 60 * 1000
 const POLL_SYNCING_MS = 3 * 1000
 // While a sync runs, the figures reload as days arrive, but no more often than this.
@@ -85,11 +89,8 @@ function load(filters: StatsFilters, token: string, signal: AbortSignal): Promis
       report,
     }))
   }
-  if (filters.view === 'conversion') {
-    return fetchConversion(filters, token, signal).then((report) => ({ view: 'conversion' as const, report }))
-  }
   return fetchAgentDispositions(filters, filters.page, token, signal).then((report) => ({
-    view: 'dispositions' as const,
+    view: 'agents' as const,
     report,
   }))
 }
@@ -113,15 +114,20 @@ export function VicidialStatsScreen() {
   const canConfigure = can(roles, 'stats.vicidial.config')
 
   const query = params.toString()
-  // A Team Admin's reach is their own team, so a link carrying a team or the
-  // unmapped switch (a Super Admin's) is read without them, as Agent stats does.
+  // A Team Admin's reach is their own team, so a link carrying a team is read
+  // without it, as Agent stats does.
   const filters = useMemo(() => {
     const read = readFilters(new URLSearchParams(query))
-    return superAdmin ? read : { ...read, teamId: null, includeUnmapped: false }
+    return superAdmin ? read : { ...read, teamId: null }
   }, [query, superAdmin])
   const range = useMemo(() => ({ start: filters.start, end: filters.end }), [filters.start, filters.end])
   const today = dialerToday()
   const rangeIssue = rangeProblem(range, today)
+
+  // Custom was clicked: its dates show, whatever preset they happen to be.
+  const [custom, setCustom] = useState(false)
+  const preset = presetOf(range)
+  const period = custom || !preset ? 'custom' : preset
 
   const [state, setState] = useState<LoadState>({ status: 'loading', previous: null })
   // A 422 from the API: said on the filter bar, with the last good view kept.
@@ -332,6 +338,14 @@ export function VicidialStatsScreen() {
   const busy = state.status === 'loading' && !rangeIssue
   const dialerNames = Object.entries(dialers).sort(([, a], [, b]) => a.localeCompare(b))
   const gaps = shown ? dialerGaps(shown.report.meta.dialers, range) : []
+  const splitter = (
+    <Segmented
+      label="Show"
+      options={GRANULARITIES}
+      value={filters.granularity}
+      onChange={(granularity) => update({ granularity })}
+    />
+  )
 
   return (
     <PageShell
@@ -360,35 +374,40 @@ export function VicidialStatsScreen() {
       <div className="space-y-5">
         <section className="space-y-4 rounded-xl border-hairline border-slate bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Segmented label="View" options={VIEWS} value={filters.view} onChange={(view) => update({ view })} />
+            <div className="flex flex-wrap items-center gap-3">
+              <Segmented
+                label="View"
+                options={VIEWS}
+                value={filters.view}
+                onChange={(view) => update({ view })}
+              />
+              <Segmented
+                label="Dates"
+                options={PERIODS}
+                value={period}
+                onChange={(next) => {
+                  setCustom(next === 'custom')
+                  if (next !== 'custom') update({ ...presetRange(next) })
+                }}
+              />
+            </div>
             <p className="text-sm leading-[150%] text-body-text">{periodLabel(range)}</p>
           </div>
           <div className="flex flex-wrap items-end gap-3">
-            <DateRangePicker
-              // It keeps its own draft while typing, so a range from the URL (a link, Back) remounts it.
-              key={`${range.start}:${range.end}`}
-              range={range}
-              max={today}
-              onChange={(next) => update({ start: next.start, end: next.end })}
-            />
-            <Segmented
-              label="Group by"
-              options={GRANULARITIES}
-              value={filters.granularity}
-              onChange={(granularity) => update({ granularity })}
-            />
-            {filters.view === 'conversion' && (
-              <Segmented
-                label="Stage"
-                options={STAGES}
-                value={filters.stage}
-                onChange={(stage) => update({ stage })}
+            {period === 'custom' && (
+              <DateRangePicker
+                // It keeps its own draft while typing, so a range from the URL (a link, Back) remounts it.
+                key={`${range.start}:${range.end}`}
+                range={range}
+                max={today}
+                onChange={(next) => update({ start: next.start, end: next.end })}
               />
             )}
             {(dialerNames.length > 1 || filters.dialerId) && (
-              <div className="w-[180px]">
+              <div className="w-[170px]">
                 <Select
-                  label="Dialer"
+                  size="small"
+                  aria-label="Dialer"
                   value={filters.dialerId ?? ''}
                   onChange={(event) => update({ dialer: event.target.value })}
                 >
@@ -402,9 +421,10 @@ export function VicidialStatsScreen() {
               </div>
             )}
             {superAdmin && (
-              <div className="w-[200px]">
+              <div className="w-[190px]">
                 <Select
-                  label="Team"
+                  size="small"
+                  aria-label="Team"
                   value={filters.teamId ?? ''}
                   onChange={(event) => update({ team_id: event.target.value, agent_id: null })}
                 >
@@ -417,9 +437,10 @@ export function VicidialStatsScreen() {
                 </Select>
               </div>
             )}
-            <div className="w-[220px]">
+            <div className="w-[190px]">
               <Select
-                label="Agent"
+                size="small"
+                aria-label="Agent"
                 value={filters.agentId ?? ''}
                 onChange={(event) => update({ agent_id: event.target.value })}
               >
@@ -431,15 +452,6 @@ export function VicidialStatsScreen() {
                 ))}
               </Select>
             </div>
-            {superAdmin && (
-              <div className="pb-2">
-                <Checkbox
-                  label="Show unmapped dialer users"
-                  checked={filters.includeUnmapped}
-                  onChange={(event) => update({ unmapped: event.target.checked ? '1' : null })}
-                />
-              </div>
-            )}
           </div>
           {(rangeIssue || serverIssue) && (
             <p role="alert" className="text-sm leading-[150%] text-status-red">
@@ -480,20 +492,31 @@ export function VicidialStatsScreen() {
         )}
 
         {shown?.report.meta.data_complete && gaps.length > 0 && (
-          <Notice tone="info" title="Part of this range is from before the first day brought in.">
+          <Notice tone="info" title="Some of these dates have no figures.">
             {gaps.map((line) => (
               <p key={line}>{line}</p>
             ))}
           </Notice>
         )}
 
-        {shown?.view === 'dispositions' && (
-          <DispositionsView report={shown.report} paging={paging(shown.report.total)} busy={busy} />
+        {shown?.view === 'agents' && (
+          <AgentsView
+            report={shown.report}
+            paging={paging(shown.report.total)}
+            splitter={splitter}
+            canLink={canConfigure}
+            busy={busy}
+          />
         )}
         {shown?.view === 'closers' && (
-          <ClosersView report={shown.report} paging={paging(shown.report.total)} busy={busy} />
+          <ClosersView
+            report={shown.report}
+            paging={paging(shown.report.total)}
+            splitter={splitter}
+            canLink={canConfigure}
+            busy={busy}
+          />
         )}
-        {shown?.view === 'conversion' && <ConversionView report={shown.report} busy={busy} />}
       </div>
 
       {syncing && (

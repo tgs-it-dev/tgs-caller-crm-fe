@@ -3047,6 +3047,37 @@ export interface components {
             /** Items */
             items: components["schemas"]["CallLegItem"][];
         };
+        /**
+         * CallsSummary
+         * @description Every call the read covers, on this page or not, whoever took it.
+         */
+        CallsSummary: {
+            /** Calls */
+            calls: number;
+            /** Conversion Rate */
+            conversion_rate: number | null;
+            /**
+             * Dropped
+             * @description Those of them the customer answered with no agent free
+             */
+            dropped: number | null;
+            /**
+             * Handled
+             * @description Those an agent took, which the rates are over
+             */
+            handled: number;
+            /**
+             * No Agent
+             * @description Those no agent took. Null for a team or a person, who have none
+             */
+            no_agent: number | null;
+            /** Sales */
+            sales: number;
+            /** Transfer Rate */
+            transfer_rate: number | null;
+            /** Transfers */
+            transfers: number;
+        };
         /** CampaignCreateRequest */
         CampaignCreateRequest: {
             /**
@@ -3446,8 +3477,23 @@ export interface components {
             meta: components["schemas"]["StatsMeta"];
             /** Offset */
             offset: number;
+            summary: components["schemas"]["ClosersSummary"];
             /** Total */
             total: number;
+            /** @description Null for a team or a person */
+            unlinked: components["schemas"]["UnlinkedCalls"] | null;
+        };
+        /**
+         * ClosersSummary
+         * @description Every call on the closer queues, on this page or not, whoever took it.
+         */
+        ClosersSummary: {
+            /** Calls Handled */
+            calls_handled: number;
+            /** Sales */
+            sales: number;
+            /** Success Rate */
+            success_rate: number | null;
         };
         /**
          * ConsentDnc
@@ -3645,7 +3691,7 @@ export interface components {
             /**
              * History From
              * Format: date
-             * @description It has no figures before this day
+             * @description The first day in the range it has figures from
              */
             history_from: string;
             /**
@@ -3853,6 +3899,13 @@ export interface components {
             statuses: {
                 [key: string]: number;
             };
+            /** Transfer Rate */
+            transfer_rate: number | null;
+            /**
+             * Transfers
+             * @description Calls with one of their dialer's transfer statuses
+             */
+            transfers: number;
         };
         /** DispositionsResponse */
         DispositionsResponse: {
@@ -3867,8 +3920,13 @@ export interface components {
             sale_statuses: string[];
             /** Statuses */
             statuses: components["schemas"]["StatusTotal"][];
+            summary: components["schemas"]["CallsSummary"];
             /** Total */
             total: number;
+            /** Transfer Statuses */
+            transfer_statuses: string[];
+            /** @description Null for a team or a person */
+            unlinked: components["schemas"]["UnlinkedCalls"] | null;
         };
         /** DuplicatePhoneListResponse */
         DuplicatePhoneListResponse: {
@@ -6027,7 +6085,7 @@ export interface components {
              * Granularity
              * @enum {string}
              */
-            granularity: "day" | "week" | "month";
+            granularity: "day" | "week" | "month" | "range";
             /** Last Synced At */
             last_synced_at: string | null;
             /**
@@ -6577,6 +6635,33 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** UnlinkedCaller */
+        UnlinkedCaller: {
+            /** Calls */
+            calls: number;
+            /**
+             * Dialer Id
+             * Format: uuid
+             */
+            dialer_id: string;
+            /** Dialer Name */
+            dialer_name: string;
+            /** Vicidial User Id */
+            vicidial_user_id: string;
+        };
+        /**
+         * UnlinkedCalls
+         * @description Calls by dialer users linked to nobody, so in nobody's row.
+         */
+        UnlinkedCalls: {
+            /** Calls */
+            calls: number;
+            /**
+             * Ids
+             * @description Busiest first, without the ignored ones
+             */
+            ids: components["schemas"]["UnlinkedCaller"][];
         };
         /** UnlinkedId */
         UnlinkedId: {
@@ -7338,7 +7423,7 @@ export interface operations {
             query: {
                 start: string;
                 end: string;
-                granularity?: "day" | "week" | "month";
+                granularity?: "day" | "week" | "month" | "range";
                 campaign_id?: string | null;
                 user_id?: string | null;
                 team_id?: string | null;
@@ -7387,7 +7472,7 @@ export interface operations {
             query: {
                 start: string;
                 end: string;
-                granularity?: "day" | "week" | "month";
+                granularity?: "day" | "week" | "month" | "range";
                 denominator?: "handled" | "all";
                 ingroup_id?: string | null;
                 user_id?: string | null;
@@ -7438,7 +7523,7 @@ export interface operations {
                 scope: "fronter" | "closer";
                 start: string;
                 end: string;
-                granularity?: "day" | "week" | "month";
+                granularity?: "day" | "week" | "month" | "range";
                 campaign_id?: string | null;
                 ingroup_id?: string | null;
                 user_id?: string | null;
@@ -7486,7 +7571,7 @@ export interface operations {
             query: {
                 start: string;
                 end: string;
-                granularity?: "day" | "week" | "month";
+                granularity?: "day" | "week" | "month" | "range";
                 campaign_id?: string | null;
                 ingroup_id?: string | null;
                 user_id?: string | null;

@@ -3,12 +3,11 @@ import { AuthError, authError } from '@/lib/auth'
 import { BUSINESS_TIMEZONE, formatDay, formatDayRange, formatInstant } from '@/lib/format'
 import type { components } from '@/lib/generated/schema'
 import { formatMonth } from '@/lib/policies'
-import { businessDay, type DateRange } from '@/lib/reporting'
+import { businessDay, monthToDate, weekToDate, type DateRange } from '@/lib/reporting'
 
 type Schemas = components['schemas']
 
 export type Granularity = StatsMeta['granularity']
-export type Scope = ConversionReport['scope']
 
 export type StatsMeta = Schemas['StatsMeta']
 /** How complete one dialer's figures are for the dates asked for. */
@@ -16,11 +15,11 @@ export type DialerCoverage = Schemas['DialerCoverage']
 /** Who a row belongs to. An empty `vicidial_user_id` is calls no agent handled. */
 export type DialerAgent = Schemas['StatsAgent']
 export type DispositionRow = DispositionsReport['items'][number]
-export type StatusCount = DispositionsReport['statuses'][number]
 export type DispositionsReport = Schemas['DispositionsResponse']
 export type CloserRow = CloserReport['items'][number]
 export type CloserReport = Schemas['ClosersResponse']
-export type ConversionReport = Schemas['ConversionResponse']
+/** Calls by dialer users who are nobody here, so in nobody's row. */
+export type UnlinkedCalls = Schemas['UnlinkedCalls']
 export type SyncRun = Schemas['SyncRunItem']
 export type SyncStatus = Schemas['SyncRunsResponse']
 export type SyncQueued = Schemas['SyncRangeResponse']
@@ -34,27 +33,36 @@ export const PAGE_SIZE = 50
 export const MAX_RANGE_DAYS = 366
 /** The backend's own check on dialer IDs and status codes. */
 export const DIALER_CODE = /^[A-Za-z0-9_-]{1,20}$/
-/** Top statuses shown as columns; the rest fold into Other. */
-export const STATUS_COLUMNS = 8
 
-export type View = 'dispositions' | 'closers' | 'conversion'
+export type View = 'agents' | 'closers'
 
 export const VIEWS: readonly { value: View; label: string }[] = [
-  { value: 'dispositions', label: 'Agent dispositions' },
-  { value: 'closers', label: 'Closer performance' },
-  { value: 'conversion', label: 'Conversion' },
+  { value: 'agents', label: 'Agents' },
+  { value: 'closers', label: 'Closers' },
 ]
 
 export const GRANULARITIES: readonly { value: Granularity; label: string }[] = [
-  { value: 'day', label: 'Day' },
-  { value: 'week', label: 'Week' },
-  { value: 'month', label: 'Month' },
+  { value: 'range', label: 'Total' },
+  { value: 'day', label: 'By day' },
+  { value: 'week', label: 'By week' },
+  { value: 'month', label: 'By month' },
 ]
 
-export const STAGES: readonly { value: Scope; label: string }[] = [
-  { value: 'fronter', label: 'Fronters' },
-  { value: 'closer', label: 'Closers' },
-]
+export type Preset = 'today' | 'week' | 'month'
+
+/** The dates a preset covers, through today on the dialer. */
+export function presetRange(preset: Preset): DateRange {
+  if (preset === 'week') return weekToDate(BUSINESS_TIMEZONE)
+  if (preset === 'month') return monthToDate(BUSINESS_TIMEZONE)
+  const today = dialerToday()
+  return { start: today, end: today }
+}
+
+/** The preset these dates are, or null when they were picked by hand. */
+export function presetOf(range: DateRange): Preset | null {
+  const same = ({ start, end }: DateRange) => start === range.start && end === range.end
+  return (['today', 'week', 'month'] as const).find((preset) => same(presetRange(preset))) ?? null
+}
 
 /** What the URL holds, each value checked, so a stray one falls back. */
 export type StatsFilters = {
@@ -62,13 +70,10 @@ export type StatsFilters = {
   start: string
   end: string
   granularity: Granularity
-  stage: Scope
   /** One dialer's figures; null is every dialer together. */
   dialerId: string | null
   teamId: string | null
   agentId: string | null
-  /** Dialer users with no CRM account, and calls no agent took. The API honours it for a Super Admin only. */
-  includeUnmapped: boolean
   /** From 0. */
   page: number
 }
@@ -111,16 +116,14 @@ export function readFilters(params: URLSearchParams, now: Date = new Date()): St
   const teamId = params.get('team_id')
   const agentId = params.get('agent_id')
   return {
-    view: oneOf(params.get('view'), VIEWS, 'dispositions'),
+    view: oneOf(params.get('view'), VIEWS, 'agents'),
     start: range.start,
     end: range.end,
-    // Month first: one row per agent for the range, then Week or Day to look closer.
-    granularity: oneOf(params.get('granularity'), GRANULARITIES, 'month'),
-    stage: oneOf(params.get('stage'), STAGES, 'fronter'),
+    // One row per person first, then by day, week or month to look closer.
+    granularity: oneOf(params.get('granularity'), GRANULARITIES, 'range'),
     dialerId: dialerId && SAFE_ID.test(dialerId) ? dialerId : null,
     teamId: teamId && SAFE_ID.test(teamId) ? teamId : null,
     agentId: agentId && SAFE_ID.test(agentId) ? agentId : null,
-    includeUnmapped: params.get('unmapped') === '1',
     page: Number.isInteger(page) && page > 0 ? page : 0,
   }
 }
@@ -152,7 +155,6 @@ export function statsQuery(filters: StatsFilters, extra: Record<string, string> 
   if (filters.dialerId) query.set('dialer_id', filters.dialerId)
   if (filters.teamId) query.set('team_id', filters.teamId)
   if (filters.agentId) query.set('user_id', filters.agentId)
-  if (filters.includeUnmapped) query.set('include_unmapped', 'true')
   return query
 }
 
@@ -195,15 +197,6 @@ export function fetchCloserPerformance(
   return read<CloserReport>(`${BASE}/closers?${query}`, token, { signal })
 }
 
-export function fetchConversion(
-  filters: StatsFilters,
-  token: string,
-  signal?: AbortSignal
-): Promise<ConversionReport> {
-  const query = statsQuery(filters, { scope: filters.stage })
-  return read<ConversionReport>(`${BASE}/conversion?${query}`, token, { signal })
-}
-
 /** Sync runs and each day's state for the range, on every dialer, newest runs first. */
 export function fetchSyncRuns(range: DateRange, token: string, signal?: AbortSignal): Promise<SyncStatus> {
   // A year on one dialer is a dozen runs, beside every dialer's own scheduled ones.
@@ -220,23 +213,8 @@ export function triggerSync(range: DateRange, dialerId: string | null, token: st
 }
 
 /**
- * Which statuses get a column, and which fold into Other.
- *
- * Taken in the API's order, which counts the whole result rather than this
- * page, so paging never moves a column.
- */
-export function statusColumns(
-  statuses: readonly StatusCount[],
-  limit: number = STATUS_COLUMNS
-): { shown: string[]; folded: string[] } {
-  const codes = statuses.map((entry) => entry.status)
-  return { shown: codes.slice(0, limit), folded: codes.slice(limit) }
-}
-
-/**
- * VICIdial's own default statuses, for a hover description on their codes.
- * A dialer adds its own (RAXFER, PSALE, ...), which the API doesn't name, so
- * those show as the bare code.
+ * What VICIdial's own default statuses mean. A dialer adds its own (RAXFER,
+ * PSALE, ...), which the API doesn't name, so those show as the bare code.
  */
 const STANDARD_STATUSES: Record<string, string> = {
   A: 'Answering machine',
@@ -273,9 +251,22 @@ export function statusName(code: string): string | null {
   return STANDARD_STATUSES[code] ?? null
 }
 
-/** A row's calls across the folded statuses. */
-export function otherCount(row: Pick<DispositionRow, 'statuses'>, folded: readonly string[]): number {
-  return folded.reduce((sum, status) => sum + (row.statuses[status] ?? 0), 0)
+/** Every way a row's calls ended, most first: the dialer's code, and what it means where that is known. */
+export function callResults(
+  row: Pick<DispositionRow, 'statuses'>,
+  report: Pick<DispositionsReport, 'sale_statuses' | 'transfer_statuses'>
+): { code: string; name: string | null; count: number }[] {
+  return Object.entries(row.statuses)
+    .map(([code, count]) => ({
+      code: codeLabel(code),
+      name: report.sale_statuses.includes(code)
+        ? 'Sale'
+        : report.transfer_statuses.includes(code)
+          ? 'Transferred'
+          : statusName(code),
+      count,
+    }))
+    .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code))
 }
 
 /** A dialer code (a status or an in-group) as text, or a plain stand-in when it isn't one the dialer could send. */
@@ -302,9 +293,18 @@ export function bucketLabel(bucket: Bucket, granularity: Granularity): string {
   return formatDayRange(bucket.bucket_start, bucket.bucket_end)
 }
 
-/** The period on screen, for the header: "Nov 1 - Nov 30, 2026, dialer time". */
+/** The period on screen: "Nov 1 - Nov 30, 2026, US Eastern time", which the dialers keep. */
 export function periodLabel(range: DateRange): string {
-  return `${formatDayRange(range.start, range.end)}, dialer time`
+  return `${formatDayRange(range.start, range.end)}, US Eastern time`
+}
+
+/** Whether any dialer's newest finished sync failed: something to look into now, not a past one. */
+export function lastSyncFailed(status: Pick<SyncStatus, 'runs'>): boolean {
+  const newest = new Map<string | null, SyncRun['status']>()
+  for (const run of status.runs) {
+    if (run.status !== 'running' && !newest.has(run.dialer_id)) newest.set(run.dialer_id, run.status)
+  }
+  return [...newest.values()].includes('failed')
 }
 
 /** Which dialers' figures here are not the whole story, one line each. */
