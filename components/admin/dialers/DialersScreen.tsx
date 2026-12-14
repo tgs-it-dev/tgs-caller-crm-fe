@@ -14,7 +14,6 @@ import {
   dialerRefusal,
   listDialers,
   listUnlinked,
-  syncDialer,
   testDialer,
   type AgentFilters,
   type DialerItem,
@@ -191,6 +190,15 @@ export function DialersScreen() {
                 <FailingDialer key={dialer.id} dialer={dialer} serverIp={dialers.server_ip} />
               ))}
 
+            {dialers.items
+              .filter(({ connection }) => connection === 'pending')
+              .map((dialer) => (
+                <Notice key={dialer.id} tone="info" title={`${dialer.name} is waiting for its first sync.`}>
+                  Its calls from today come in within 20 minutes. To bring in earlier days, use Sync now on
+                  VICIdial stats.
+                </Notice>
+              ))}
+
             {unlinked.length > 0 && <UnlinkedPanel ids={unlinked} users={users} onChanged={refresh} />}
 
             <AgentsPanel
@@ -226,7 +234,6 @@ function FailingDialer({ dialer, serverIp }: { dialer: DialerItem; serverIp: str
   const [busy, setBusy] = useState(false)
   // The last test here, and why it failed; until there is one, the last sync's reason stands.
   const [tested, setTested] = useState<{ ok: boolean; code: string | null } | null>(null)
-  const [syncing, setSyncing] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
 
   async function test() {
@@ -236,10 +243,6 @@ function FailingDialer({ dialer, serverIp }: { dialer: DialerItem; serverIp: str
       const body = { base_url: dialer.base_url, api_user: dialer.api_user, dialer_id: dialer.id }
       const result = await withSession((token) => testDialer(body, token))
       setTested({ ok: result.ok, code: result.error_code })
-      if (result.ok) {
-        // Turned off, or no permission: the scheduled sync still comes.
-        setSyncing(await withSession((token) => syncDialer(dialer, token)).then(() => true, () => false))
-      }
     } catch (err) {
       setProblem(dialerRefusal(err))
     } finally {
@@ -258,9 +261,8 @@ function FailingDialer({ dialer, serverIp }: { dialer: DialerItem; serverIp: str
   if (tested?.ok) {
     return (
       <Notice tone="info" title={`${dialer.name} answers again.`}>
-        {syncing
-          ? 'Its calls are coming in now. This page updates by itself.'
-          : 'Its calls come in with the next sync, within 15 minutes.'}
+        Its calls from today come in with the next sync, within 20 minutes, and this page updates by
+        itself. Days it missed while down, other than the last two, need Sync now on VICIdial stats.
       </Notice>
     )
   }

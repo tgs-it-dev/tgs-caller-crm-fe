@@ -16,7 +16,7 @@ export interface paths {
         put?: never;
         /**
          * Add a dialer
-         * @description Then its past calls are brought in, from `history_from` on.
+         * @description Brings nothing in: new calls come with the next sync, and the past with Sync now.
          */
         post: operations["add_dialer_admin_dialers_post"];
         delete?: never;
@@ -142,7 +142,7 @@ export interface paths {
         head?: never;
         /**
          * Change a dialer
-         * @description Moving `history_from` back brings the new days in; moving it on deletes nothing.
+         * @description Moving `history_from` brings nothing in and deletes nothing: Sync now does that.
          */
         patch: operations["change_dialer_admin_dialers__dialer_id__patch"];
         trace?: never;
@@ -3601,9 +3601,9 @@ export interface components {
             fronter_statuses: string[];
             /**
              * History From
-             * Format: date
+             * @description The first day it has figures from. Today, if left out
              */
-            history_from: string;
+            history_from?: string | null;
             /** Name */
             name: string;
             /**
@@ -3691,7 +3691,7 @@ export interface components {
             /**
              * History From
              * Format: date
-             * @description The first day in the range it has figures from
+             * @description The first day it has figures from
              */
             history_from: string;
             /**

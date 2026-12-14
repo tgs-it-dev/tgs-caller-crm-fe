@@ -554,7 +554,9 @@ in `components/stats/`.
 ## VICIdial stats
 
 `/admin/vicidial-stats` shows the dialer's own figures, which the backend syncs
-from VICIdial every 15 minutes into its own tables (`/admin/vicidial/stats/*`).
+from VICIdial into its own tables (`/admin/vicidial/stats/*`): today every 20
+minutes, the last two finished days at 11:00 PKT, and anything else only with Sync
+now.
 Nothing here calls the dialer, and no rate is worked out in the browser: every
 count and rate is the API's. `lib/vicidialStats.ts` holds the calls. The client
 has several dialers, set up on the Dialers page; their figures come combined.
@@ -637,9 +639,11 @@ servers the stats come from, and whose dialer user ID is whose, through
   address needs the password again, and a warning, since a different dialer under an
   old one's name would mix their calls.
 - **One that can't be reached** says what to do (`dialerTrouble`), with our server's
-  address to copy into the dialer's firewall list, and Test again, which syncs it at
-  once if it answers. Until every dialer is connected the page looks again every 15
-  seconds. The test runs in the API and the sync in the worker, so a test that passes
+  address to copy into the dialer's firewall list, and Test again, which only tests.
+  Until every dialer is connected the page looks again every 15 seconds.
+- **Adding a dialer brings nothing in by itself.** Its calls from today come with the
+  next 20-minute sync, and earlier days with Sync now on VICIdial stats, which moves its
+  first day back. The page says so while it waits for its first sync. The test runs in the API and the sync in the worker, so a test that passes
   while the sync can't open the password means the worker has another key, or none.
 - **IDs that belong to nobody:** dialer users taking calls that count for no one.
   Choose whose, or Ignore.
