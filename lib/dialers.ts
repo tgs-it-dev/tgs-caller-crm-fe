@@ -2,7 +2,6 @@ import { apiUrl } from '@/lib/apiUrl'
 import { AuthError, authError } from '@/lib/auth'
 import { saveBlob } from '@/lib/dataImports'
 import type { components } from '@/lib/generated/schema'
-import { dialerToday, triggerSync } from '@/lib/vicidialStats'
 
 // The client's dialers, and whose dialer user ID is whose: `/admin/dialers/*`,
 // a Super Admin's (`stats.vicidial.config`). One agent has one dialer and one
@@ -63,14 +62,6 @@ export const addDialer = (body: NewDialer, token: string) => json<DialerItem>(''
 export const updateDialer = (id: string, body: DialerPatch, token: string) =>
   json<DialerItem>(`/${id}`, token, send('PATCH', body))
 
-/** Brings a dialer's calls in now: all it should have if none ever came, or the last few days. */
-export const syncDialer = (dialer: DialerItem, token: string) =>
-  triggerSync(
-    { start: dialer.last_synced_at ? daysBack(3) : dialer.history_from, end: dialerToday() },
-    dialer.id,
-    token
-  )
-
 export function listAgents(filters: AgentFilters, token: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ limit: String(AGENTS_PAGE), offset: String(filters.offset) })
   if (filters.dialerId) query.set('dialer_id', filters.dialerId)
@@ -127,13 +118,6 @@ export const answerFields = (answer: LinkAnswer | null): Pick<LinkChange, 'reaso
       ? { reason: 'moved', moved_on: answer.movedOn }
       : { reason: 'correction' }
 
-/** The first day to bring in, for the last `count` days with today counted. */
-export function daysBack(count: number): string {
-  const day = new Date(`${dialerToday()}T00:00:00Z`)
-  day.setUTCDate(day.getUTCDate() - (count - 1))
-  return day.toISOString().slice(0, 10)
-}
-
 /** What went wrong with a dialer, for a person: what it is, and what to do. */
 export function dialerTrouble(code: string | null): { problem: string; fix: string; firewall?: boolean } {
   switch (code) {
@@ -167,7 +151,7 @@ export function dialerTrouble(code: string | null): { problem: string; fix: stri
     case 'dialer.address_not_allowed':
       return { problem: 'That address can not be used.', fix: "Use the dialer's public https address." }
     default:
-      return { problem: 'The last sync did not work.', fix: 'It tries again every 15 minutes.' }
+      return { problem: 'The last sync did not work.', fix: 'It tries again every 20 minutes.' }
   }
 }
 
