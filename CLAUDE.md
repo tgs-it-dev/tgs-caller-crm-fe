@@ -407,6 +407,9 @@ only ever means Team stats' paid over sales.
   `total` the same figure as the bar above it; so it is handed the funnel that
   came back, never the range that was asked for. Its times are drawn in that
   zone too, with `formatZone()` as the caption.
+- **A lead sold again counts once more for each further sale**, on the day that call
+  began. Its list has a row for each, with `interaction_id` set and a Repeat sale badge;
+  the lead's own row has it null. So a row is the two together, never `lead_id` alone.
 - **A row is a lead:** name (the phone when there is none) and phone, team, date
   added, stage reached ("Added" for a lead that got no further), and its latest
   fronter and closer outcomes, `-` when there are none. Newest added first.
@@ -476,6 +479,9 @@ role="super_admin"`, and the API's 403.
   its calls, Sold if the latest closer outcome on any of its calls is a sale. A
   range's figures keep moving as its leads are worked. An "All teams" row sits
   under the teams.
+- **Sold and Sales made are two columns.** Sold is counted as Reports counts it, under the
+  day the lead was added, so it always matches Reports. Sales made (the API's `sales`) goes
+  by the day of the sale, so it always matches the sales list.
 - **Two sides, two teams.** The lead figures, and the Reports funnel, go by the
   team that added the lead, whoever sold it. Sales, Paid and Conversion, and the
   sales list, go by the team of the closer who made the sale, saved when they

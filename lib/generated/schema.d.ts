@@ -4095,7 +4095,7 @@ export interface components {
         };
         /**
          * FunnelLead
-         * @description One lead behind a funnel number.
+         * @description One row behind a funnel number: a lead, or a further sale call on it.
          */
         FunnelLead: {
             /** Closer Outcome */
@@ -4107,6 +4107,8 @@ export interface components {
             created_at: string;
             /** Fronter Outcome */
             fronter_outcome: string | null;
+            /** Interaction Id */
+            interaction_id: string | null;
             /**
              * Lead Id
              * Format: uuid

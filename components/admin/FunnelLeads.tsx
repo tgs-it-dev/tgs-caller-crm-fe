@@ -7,6 +7,7 @@ import { STAGE_LABEL } from '@/components/admin/FunnelChart'
 import { LeadSummaryDialog } from '@/components/admin/LeadSummaryDialog'
 import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
 import { Alert } from '@/components/ui/Alert'
+import { Badge } from '@/components/ui/Badge'
 import { DataTable, type DataColumn } from '@/components/ui/DataTable'
 import { AuthError, isSuperAdmin } from '@/lib/auth'
 import { formatDateTimeIn, formatPhone, formatZone } from '@/lib/format'
@@ -56,7 +57,10 @@ const columnsIn = (
     header: 'Lead',
     render: (row) => (
       <>
-        <span className="font-medium">{row.lead_name}</span>
+        <span className="inline-flex items-center gap-2">
+          <span className="font-medium">{row.lead_name}</span>
+          {row.interaction_id && <Badge>Repeat sale</Badge>}
+        </span>
         <span className="mt-1 block text-xs text-slate">{formatPhone(row.lead_phone)}</span>
       </>
     ),
@@ -66,7 +70,11 @@ const columnsIn = (
     id: 'added',
     header: 'Date added',
     render: (row) => (
-      <span className="whitespace-nowrap">{formatDateTimeIn(row.created_at, timeZone)}</span>
+      <span className="whitespace-nowrap">
+        {formatDateTimeIn(row.created_at, timeZone)}
+        {/* A repeat sale counts on the day its call began, not the day the lead came in. */}
+        {row.interaction_id && <span className="mt-1 block text-xs text-slate">Call opened</span>}
+      </span>
     ),
   },
   { id: 'stage', header: 'Stage reached', render: (row) => REACHED[row.stage] },
@@ -180,7 +188,8 @@ export function FunnelLeads({
         rows={load.list.items}
         // Opening a lead is the Super Admin's alone.
         columns={columnsIn(load.list.timezone, canOpen ? null : setSummaryOf)}
-        getRowId={(row) => row.lead_id}
+        // A lead sold again has a row for each further sale, named by its call.
+        getRowId={(row) => `${row.lead_id}:${row.interaction_id ?? 'lead'}`}
         minWidth="max-content"
         emptyMessage="No leads reached this stage in these dates."
         paging={{

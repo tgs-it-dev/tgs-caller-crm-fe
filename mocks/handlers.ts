@@ -1157,11 +1157,16 @@ function mockFunnelStage(
       const nth = offset + index
       const reached = mockReached(funnel, nth)
       const addedAt = latest - ((nth * 7 * 60_000) % span)
-      const team = teams[nth % teams.length]
+      // The newest row is a second sale to the lead on the row after it.
+      const repeat = nth === 0 && funnel.sold > 1
+      const who = repeat ? 1 : nth
+      const leadAddedAt = latest - ((who * 7 * 60_000) % span)
+      const team = teams[who % teams.length]
       return {
-        lead_id: mockLeadId(reached, nth, addedAt, team.id),
-        lead_name: mockLeadName(nth),
-        lead_phone: mockLeadPhone(nth),
+        lead_id: mockLeadId(mockReached(funnel, who), who, leadAddedAt, team.id),
+        interaction_id: repeat ? 'mock-repeat-sale-call' : null,
+        lead_name: mockLeadName(who),
+        lead_phone: mockLeadPhone(who),
         team_id: team.id,
         team_name: team.name,
         created_at: new Date(addedAt).toISOString(),
