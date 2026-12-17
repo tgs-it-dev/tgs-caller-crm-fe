@@ -91,7 +91,7 @@ export const EMPTY_LEAD_CREATE_FORM: LeadCreateFormValues = {
 /** Client checks that mirror BE LeadCreateRequest / LeadFormFields. */
 export function validateLeadCreateForm(
   values: LeadCreateFormValues,
-  { phoneRequired = true }: { phoneRequired?: boolean } = {}
+  { phoneRequired = true, bothIds = false }: { phoneRequired?: boolean; bothIds?: boolean } = {}
 ): Record<string, string> {
   const found: Record<string, string> = {}
   if (!values.first_name.trim()) found.first_name = 'Enter a first name.'
@@ -117,7 +117,11 @@ export function validateLeadCreateForm(
     }
   }
 
-  if (values.identity_kind === 'vin') {
+  if (bothIds) {
+    if (!values.vin.trim() && !values.license_plate.trim()) {
+      found.vin = 'Enter the VIN or the license plate.'
+    }
+  } else if (values.identity_kind === 'vin') {
     if (!values.vin.trim()) found.vin = 'Enter the VIN.'
   } else if (!values.license_plate.trim()) {
     found.license_plate = 'Enter the license plate.'
@@ -200,6 +204,7 @@ export function LeadCreateForm({
   selectedCloserUserId = null,
   onCloserSelect,
   phoneLocked = false,
+  bothIds = false,
 }: {
   formId: string
   values: LeadCreateFormValues
@@ -218,6 +223,8 @@ export function LeadCreateForm({
   onCloserSelect?: (userId: string | null) => void
   /** Edit mode — phone cannot change after create. */
   phoneLocked?: boolean
+  /** Show VIN and license plate together, for an edit that must keep both. */
+  bothIds?: boolean
 }) {
   const selectedDisposition =
     dispositions?.find((row) => row.id === values.disposition_id) ?? null
@@ -319,64 +326,87 @@ export function LeadCreateForm({
           />
         </div>
       </Section>
-      <Section title="Identity">
-        <fieldset className="space-y-4">
-          <legend className="mb-1 text-sm font-medium leading-[150%] text-ink">
-            Identify with
-            <RequiredMark />
-          </legend>
-          <RadioGroup
-            row
-            value={values.identity_kind}
-            onChange={(event) =>
-              onChange({ identity_kind: event.target.value as LeadIdentityKind })
-            }
-            className="flex flex-wrap gap-x-6 gap-y-2"
-          >
-            <FormControlLabel
-              value="vin"
-              sx={RADIO_ROW_SX}
-              control={<Radio size="small" disableRipple sx={RADIO_CONTROL_SX} />}
-              label="VIN"
-            />
-            <FormControlLabel
-              value="license_plate"
-              sx={RADIO_ROW_SX}
-              control={<Radio size="small" disableRipple sx={RADIO_CONTROL_SX} />}
-              label="License plate"
-            />
-          </RadioGroup>
-          {values.identity_kind === 'vin' ? (
+      {bothIds ? (
+        <Section title="Identity">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Input
-              label={
-                <>
-                  VIN
-                  <RequiredMark />
-                </>
-              }
+              label="VIN"
               value={values.vin}
               onChange={(e) => onChange({ vin: e.target.value })}
               error={Boolean(problems.vin)}
               helperText={problems.vin}
               maxLength={LEAD_FIELD_MAX}
             />
-          ) : (
             <Input
-              label={
-                <>
-                  License plate
-                  <RequiredMark />
-                </>
-              }
+              label="License plate"
               value={values.license_plate}
               onChange={(e) => onChange({ license_plate: e.target.value })}
               error={Boolean(problems.license_plate)}
               helperText={problems.license_plate}
               maxLength={LEAD_FIELD_MAX}
             />
-          )}
-        </fieldset>
-      </Section>
+          </div>
+        </Section>
+      ) : (
+        <Section title="Identity">
+          <fieldset className="space-y-4">
+            <legend className="mb-1 text-sm font-medium leading-[150%] text-ink">
+              Identify with
+              <RequiredMark />
+            </legend>
+            <RadioGroup
+              row
+              value={values.identity_kind}
+              onChange={(event) =>
+                onChange({ identity_kind: event.target.value as LeadIdentityKind })
+              }
+              className="flex flex-wrap gap-x-6 gap-y-2"
+            >
+              <FormControlLabel
+                value="vin"
+                sx={RADIO_ROW_SX}
+                control={<Radio size="small" disableRipple sx={RADIO_CONTROL_SX} />}
+                label="VIN"
+              />
+              <FormControlLabel
+                value="license_plate"
+                sx={RADIO_ROW_SX}
+                control={<Radio size="small" disableRipple sx={RADIO_CONTROL_SX} />}
+                label="License plate"
+              />
+            </RadioGroup>
+            {values.identity_kind === 'vin' ? (
+              <Input
+                label={
+                  <>
+                    VIN
+                    <RequiredMark />
+                  </>
+                }
+                value={values.vin}
+                onChange={(e) => onChange({ vin: e.target.value })}
+                error={Boolean(problems.vin)}
+                helperText={problems.vin}
+                maxLength={LEAD_FIELD_MAX}
+              />
+            ) : (
+              <Input
+                label={
+                  <>
+                    License plate
+                    <RequiredMark />
+                  </>
+                }
+                value={values.license_plate}
+                onChange={(e) => onChange({ license_plate: e.target.value })}
+                error={Boolean(problems.license_plate)}
+                helperText={problems.license_plate}
+                maxLength={LEAD_FIELD_MAX}
+              />
+            )}
+          </fieldset>
+        </Section>
+      )}
 
       {dispositions && (
         <Section title="Disposition">

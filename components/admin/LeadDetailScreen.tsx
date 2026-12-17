@@ -3,8 +3,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, Pencil } from 'lucide-react'
 import { snapshotExtras, snapshotValue } from '@/components/admin/InteractionPanels'
+import { LeadDetailsDialog, PolicyNumberDialog } from '@/components/admin/LeadRecordDialogs'
 import { Alert } from '@/components/ui/Alert'
 import { Badge } from '@/components/ui/Badge'
 import { DataTable, type DataColumn } from '@/components/ui/DataTable'
@@ -62,6 +63,7 @@ const FIELD_LABEL: Record<string, string> = {
   vehicle_model: 'Model',
   vin: 'VIN',
   license_plate: 'License plate',
+  policy_number: 'Policy number',
 }
 
 /** Form answers the lead card already shows, so the form card leaves them out. */
@@ -154,12 +156,41 @@ function since(outcome: Outcome) {
   return [`Since ${formatDateTime(outcome.at)}`, outcome.actor_name].filter(Boolean).join(' · ')
 }
 
-/** The lead's details, headed by its name unless `title` names the card instead. */
-export function LeadCard({ lead, title }: { lead: Lead; title?: string }) {
+function EditButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border-hairline border-slate bg-white px-3 py-1.5 text-xs font-medium text-navy hover:bg-shop-floor"
+    >
+      <Pencil className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+      {children}
+    </button>
+  )
+}
+
+/**
+ * The lead's details, headed by its name unless `title` names the card instead.
+ * `action` sits opposite the heading.
+ */
+export function LeadCard({
+  lead,
+  title,
+  action,
+}: {
+  lead: Lead
+  title?: string
+  action?: ReactNode
+}) {
   const by = lead.added_by_name ? ` by ${lead.added_by_name}` : ''
   return (
     <section className="h-full min-w-0 rounded-xl border-hairline border-slate bg-white p-5 lg:col-span-2">
-      <h2 className="text-xl font-semibold leading-[120%] text-ink">{title ?? lead.lead_name}</h2>
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="min-w-0 break-words text-xl font-semibold leading-[120%] text-ink">
+          {title ?? lead.lead_name}
+        </h2>
+        {action}
+      </div>
       <p className="mt-1 text-sm leading-[140%] text-slate">
         Added {formatDateTime(lead.created_at)}
         {by}
@@ -267,18 +298,22 @@ type Reveal =
   | { status: 'shown'; numbers: CartNumbers }
   | { status: 'error' }
 
-/** A call's cart, masked until a Super Admin asks to see the full numbers. */
-/** One call's cart. `before` puts more pairs ahead of the payment, in the same grid. */
+/**
+ * One call's cart, masked until a Super Admin asks to see the full numbers. `before` puts more pairs ahead of the payment, in the same grid;
+ * `action` sits after Show full numbers.
+ */
 export function CartCard({
   cart,
   revealable,
   title = 'Card and payment',
   before,
+  action,
 }: {
   cart: Cart
   revealable: boolean
   title?: string
   before?: ReactNode
+  action?: ReactNode
 }) {
   const [reveal, setReveal] = useState<Reveal>({ status: 'hidden' })
   const shown = reveal.status === 'shown' ? reveal.numbers : null
@@ -317,7 +352,12 @@ export function CartCard({
     <Card
       title={title}
       caption={`Saved ${formatDateTime(cart.saved_at)}${by}`}
-      actions={revealable ? toggle : undefined}
+      actions={
+        <div className="flex flex-wrap items-center gap-3">
+          {revealable && toggle}
+          {action}
+        </div>
+      }
     >
       {reveal.status === 'error' && (
         <p role="alert" className="mb-3 text-xs leading-[150%] text-status-red">
@@ -360,7 +400,15 @@ export function CartCard({
   )
 }
 
-function Carts({ history, revealable }: { history: LeadHistory; revealable: boolean }) {
+function Carts({
+  history,
+  revealable,
+  onEditPolicy,
+}: {
+  history: LeadHistory
+  revealable: boolean
+  onEditPolicy?: (cart: Cart) => void
+}) {
   if (history.carts.length === 0) {
     return (
       <Card title="Card and payment">
@@ -371,7 +419,18 @@ function Carts({ history, revealable }: { history: LeadHistory; revealable: bool
   return (
     <div className="flex min-w-0 flex-col gap-5 [&>*]:flex-1">
       {history.carts.map((cart) => (
-        <CartCard key={cart.interaction_id} cart={cart} revealable={revealable} />
+        <CartCard
+          key={cart.interaction_id}
+          cart={cart}
+          revealable={revealable}
+          action={
+            onEditPolicy && (
+              <EditButton onClick={() => onEditPolicy(cart)}>
+                {cart.policy_number ? 'Edit policy number' : 'Add policy number'}
+              </EditButton>
+            )
+          }
+        />
       ))}
     </div>
   )
@@ -393,8 +452,9 @@ function describe(event: Row): {
     case 'added':
       return { text: 'Lead added', badges }
     case 'lead_edited':
+    case 'policy_number_changed':
       return {
-        text: 'Lead details edited',
+        text: event.kind === 'lead_edited' ? 'Lead details edited' : 'Policy number changed',
         badges,
         detail: event.changes
           .map((change) => {
@@ -562,25 +622,33 @@ function History({ history }: { history: LeadHistory }) {
 
 /**
  * Everything recorded on a lead and everything that happened to it. Only a Super
- * Admin may show a cart's full numbers, so anyone else gets it masked.
+ * Admin may show a cart's full numbers, so anyone else gets it masked. The edit
+ * buttons show only where a handler is passed.
  */
 export function LeadRecord({
   history,
   revealable = false,
+  onEditLead,
+  onEditPolicy,
 }: {
   history: LeadHistory
   revealable?: boolean
+  onEditLead?: () => void
+  onEditPolicy?: (cart: Cart) => void
 }) {
   return (
     <div className="space-y-5">
       {/* Rows stretch, so cards side by side end level rather than leaving a gap. */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <LeadCard lead={history.lead} />
+        <LeadCard
+          lead={history.lead}
+          action={onEditLead && <EditButton onClick={onEditLead}>Edit</EditButton>}
+        />
         <WhereItStands status={history.status} />
       </div>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <FronterForm form={history.form} />
-        <Carts history={history} revealable={revealable} />
+        <Carts history={history} revealable={revealable} onEditPolicy={onEditPolicy} />
       </div>
       <History history={history} />
     </div>
@@ -601,12 +669,15 @@ export function LeadDetailScreen() {
   const leadId = params.get('id') ?? ''
   const back = BACK_FROM[params.get('from') ?? ''] ?? REPORTS
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
+  const [editing, setEditing] = useState<'lead' | Cart | null>(null)
+  const [saves, setSaves] = useState(0)
 
   // Adjusting state during render, not in an effect, when another lead is opened.
   const [shown, setShown] = useState(leadId)
   if (shown !== leadId) {
     setShown(leadId)
     setLoad({ status: 'loading' })
+    setEditing(null)
   }
 
   useEffect(() => {
@@ -624,7 +695,14 @@ export function LeadDetailScreen() {
     return () => {
       cancelled = true
     }
-  }, [leadId])
+  }, [leadId, saves])
+
+  const close = () => setEditing(null)
+  // The page stays up while the lead is read again.
+  const saved = () => {
+    setEditing(null)
+    setSaves((count) => count + 1)
+  }
 
   return (
     <PageShell
@@ -643,7 +721,27 @@ export function LeadDetailScreen() {
         </p>
       )}
       {load.status === 'error' && <Alert>{load.message}</Alert>}
-      {load.status === 'ready' && <LeadRecord history={load.history} revealable />}
+      {load.status === 'ready' && (
+        <>
+          <LeadRecord
+            history={load.history}
+            revealable
+            onEditLead={() => setEditing('lead')}
+            onEditPolicy={setEditing}
+          />
+          {editing === 'lead' && (
+            <LeadDetailsDialog history={load.history} onClose={close} onSaved={saved} />
+          )}
+          {editing && editing !== 'lead' && (
+            <PolicyNumberDialog
+              cart={editing}
+              onACall={Boolean(load.history.status.with_closer)}
+              onClose={close}
+              onSaved={saved}
+            />
+          )}
+        </>
+      )}
     </PageShell>
   )
 }
