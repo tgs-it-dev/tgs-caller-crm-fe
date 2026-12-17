@@ -459,6 +459,14 @@ page.
   out stay on record and in the API, but `shownInHistory()` in `lib/leads.ts` keeps
   them off the table. This page also never names a lead's calls: they are how the
   app groups saves, not something a reader needs.
+- **A Super Admin can correct the name, vehicle, VIN, license plate and policy
+  number here.** Edit on the lead card saves through `PATCH /leads/{id}`; the
+  phone is shown but locked. It shows VIN and license plate together, because
+  the API replaces both and one left out would be erased. Each sale has its own
+  policy number button, saved through `PATCH
+  /interactions/{id}/cart/policy-number`. Both live in `LeadRecordDialogs.tsx`,
+  warn when a closer is on a call with the lead, and read the history again after
+  a save. The QA sale page shares `LeadCard` and `CartCard` but passes no buttons.
 - **Not here, because nothing records it:** a callback's time, and dialer data
   such as call legs and raw events, which stay on the interaction detail screen.
   Reports no longer links there.

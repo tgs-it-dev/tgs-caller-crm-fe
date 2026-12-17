@@ -1161,6 +1161,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interactions/{interaction_id}/cart/policy-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Correct a saved cart's policy number (Super Admin only)
+         * @description Update only ``policy_number`` on an existing cart, including on closed calls.
+         *
+         *     Amounts, card details, expiry, ``saved_by_user_id``, and any pending or approved
+         *     card edit requests are left untouched. Submitting the exact same cleaned policy
+         *     number is a no-op and records no audit event; changing only its case counts as a
+         *     real change.
+         */
+        patch: operations["update_cart_policy_number_interactions__interaction_id__cart_policy_number_patch"];
+        trace?: never;
+    };
     "/interactions/{interaction_id}/cart/reveal": {
         parameters: {
             query?: never;
@@ -4678,7 +4703,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "added" | "lead_edited" | "fronter_outcome" | "own_sale_started" | "qualification" | "transfer_offered" | "transfer_accepted" | "transfer_rejected" | "cart_saved" | "closer_outcome" | "sold" | "do_not_call";
+            kind: "added" | "lead_edited" | "fronter_outcome" | "own_sale_started" | "qualification" | "transfer_offered" | "transfer_accepted" | "transfer_rejected" | "cart_saved" | "policy_number_changed" | "closer_outcome" | "sold" | "do_not_call";
             /** Outcome */
             outcome?: string | null;
             /** Previous Outcome */
@@ -5186,6 +5211,14 @@ export interface components {
             policy_number: string;
             /** Row */
             row: number;
+        };
+        /**
+         * PolicyNumberUpdateRequest
+         * @description Super Admin correction of a saved cart's policy number.
+         */
+        PolicyNumberUpdateRequest: {
+            /** Policy Number */
+            policy_number: string;
         };
         /**
          * PolicySale
@@ -9591,6 +9624,50 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CartSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_cart_policy_number_interactions__interaction_id__cart_policy_number_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyNumberUpdateRequest"];
             };
         };
         responses: {

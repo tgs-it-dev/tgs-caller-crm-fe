@@ -77,6 +77,19 @@ export function saveCart(
   })
 }
 
+/** Correct one sale's policy number, on a closed call too. Super Admin only. */
+export function updatePolicyNumber(
+  interactionId: string,
+  policyNumber: string,
+  token: string
+): Promise<CartResponse> {
+  return json<CartResponse>(
+    `/interactions/${encodeURIComponent(interactionId)}/cart/policy-number`,
+    token,
+    { method: 'PATCH', body: JSON.stringify({ policy_number: policyNumber }) }
+  )
+}
+
 export function digitsOf(text: string) {
   return text.replace(/[\s-]/g, '')
 }
