@@ -383,7 +383,7 @@ only ever means Team stats' paid over sales.
 - **Qualified can read higher than Team stats' Qualified, and that is correct.**
   Team stats files a lead under its latest fronter outcome, so a transferred lead
   called back later sits under Callback there; here it has still reached
-  Qualified. Transferred and Sold always match Team stats for the same dates.
+  Qualified.
 - **Transferred doesn't claim the closer reached the lead.** The dialer bridge
   isn't recorded. The page says what each bar means in a line under the chart
   rather than in hover text, which a screen reader never reads.
@@ -407,6 +407,9 @@ only ever means Team stats' paid over sales.
   `total` the same figure as the bar above it; so it is handed the funnel that
   came back, never the range that was asked for. Its times are drawn in that
   zone too, with `formatZone()` as the caption.
+- **A lead sold again counts once more for each further sale**, on the day that call
+  began. Its list has a row for each, with `interaction_id` set and a Repeat sale badge;
+  the lead's own row has it null. So a row is the two together, never `lead_id` alone.
 - **A row is a lead:** name (the phone when there is none) and phone, team, date
   added, stage reached ("Added" for a lead that got no further), and its latest
   fronter and closer outcomes, `-` when there are none. Newest added first.
@@ -473,14 +476,17 @@ role="super_admin"`, and the API's 403.
 - **The team table counts the leads added during the dates, and where each one
   stands now.** Each lead counts once: Callback and Qualified by its
   latest fronter outcome, Transferred if a closer accepted a transfer on any of
-  its calls, Sold if the latest closer outcome on any of its calls is a sale. A
+  its calls. A further sale to a lead counts once more, as in Reports. A
   range's figures keep moving as its leads are worked. An "All teams" row sits
   under the teams.
+- **It shows Sales, not Sold.** Sales (the API's `sales`) goes by the day of the sale, so
+  it always matches the sales list. The API's `sold` goes by the day the lead was added;
+  that is Reports' Sold, and two such columns side by side confused people.
 - **Two sides, two teams.** The lead figures, and the Reports funnel, go by the
   team that added the lead, whoever sold it. Sales, Paid and Conversion, and the
   sales list, go by the team of the closer who made the sale, saved when they
   took the call, so a later team move doesn't shift it. A fronter's lead sold by
-  another team's closer is Sold on the fronter's team and a sale on the closer's.
+  another team's closer is Sold on the fronter's team in Reports and a sale on the closer's here.
   The note under the table says so.
 - **Conversion is Paid over Sales,** both by date, not by the leads added: the
   sales paid during the dates (a paid month counts on its 1st) over the sales
@@ -488,11 +494,9 @@ role="super_admin"`, and the API's 403.
   "12 of 40". Old sales paid now can take it past 100%, and the rate is shown as
   it is; only the bar stops at full. "n/a" means no sales. This month reads low
   until its file is uploaded, the month after, and the note under the table says
-  so. The two tiles say which they count, "of the leads added in these dates" and
-  "sales made in these dates", since Sold and the sales can differ by a lead added
-  in the range but sold after it.
+  so.
 - **The sales list goes by the day of the sale**, not the day the lead came in,
-  so its count can differ from the table's Sold. Newest first, paged on the
+  so its count can differ from Reports' Sold. Newest first, paged on the
   server (`ServerPaging`, 50 to a page), with totals across every matching sale.
   A sale with no cart shows `-` for its amounts and adds nothing to the sums. No
   card values or policy number come back. A Paid column shows the month it was

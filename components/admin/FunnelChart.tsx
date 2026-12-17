@@ -92,7 +92,8 @@ export function FunnelChart({
       {/* Said here rather than in hover text, which a screen reader never reads. */}
       <p className="mt-5 text-xs leading-[150%] text-slate">
         These are the leads added during these dates, each counted once at the furthest stage it
-        has reached. Qualified means its latest fronter outcome qualifies it, Transferred that a
+        has reached. A lead sold again counts once more for each further sale, on the day that
+        call began. Qualified means its latest fronter outcome qualifies it, Transferred that a
         closer accepted it (not that they reached the lead, which isn’t recorded), Sold that one
         of its calls ended in a sale, and Paid that a monthly upload has since marked that sale
         Paid, in any month. Percentages are of Leads.

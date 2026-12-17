@@ -55,9 +55,9 @@ function rowsOf(report: TeamStatsReport): Row[] {
   return [...teams, { ...report.total, id: TOTAL_ID, name: 'All teams' }]
 }
 
-/** A team with no leads in the range, drawn quieter so the eye goes to the ones with figures. */
+/** A team with no leads or sales in the range, drawn quieter so the eye goes to the ones with figures. */
 function isQuiet(row: Row) {
-  return row.id !== TOTAL_ID && row.leads === 0
+  return row.id !== TOTAL_ID && row.leads === 0 && row.sales === 0
 }
 
 function rowSx(row: Row) {
@@ -104,7 +104,9 @@ const COMPARISON: DataColumn<Row>[] = [
   { id: 'callback', header: 'Callback', align: 'right', render: (row) => row.callback },
   { id: 'qualified', header: 'Qualified', align: 'right', render: (row) => row.qualified },
   { id: 'transferred', header: 'Transferred', align: 'right', render: (row) => row.transferred },
-  { id: 'sold', header: 'Sold', align: 'right', render: (row) => row.sold },
+  // Every sale by the day it was made, so it always matches the sales list below. The
+  // API's `sold` goes by the day the lead was added, and is Reports' figure.
+  { id: 'sales', header: 'Sales', align: 'right', render: (row) => row.sales },
   {
     id: 'conversion',
     header: 'Conversion',
@@ -209,11 +211,10 @@ export function TeamStatsScreen() {
                 value={load.report.total.leads}
                 icon={<Contact strokeWidth={2} aria-hidden />}
               />
-              {/* Sold and conversion count different things, so each says which. */}
               <StatTile
-                label="Sold"
-                value={load.report.total.sold}
-                detail="of the leads added in these dates"
+                label="Sales"
+                value={load.report.total.sales}
+                detail="made in these dates"
                 icon={<CircleDollarSign strokeWidth={2} aria-hidden />}
               />
               <StatTile
@@ -239,12 +240,13 @@ export function TeamStatsScreen() {
               toolbar={
                 <p className="text-sm leading-[140%] text-slate">
                   These are the leads added during these dates, and where each one stands now.
-                  Conversion is the sales paid during these dates over the sales made in them,
-                  so old sales paid now can take it past 100%. Paid comes from the monthly upload
-                  and counts on the 1st of its month, so this month fills in once its file is
-                  uploaded. Sales below are listed by the day they were made. The lead figures
-                  count the leads each team added, whoever sold them; sales, paid and
-                  conversion count the sales each team&apos;s closers made.
+                  Sales are the ones made during these dates, whenever the lead was added, as
+                  listed below, so they can outnumber the leads. Conversion is the sales paid during these dates over
+                  the sales made in them, so old sales paid now can take it past 100%. Paid comes
+                  from the monthly upload and counts on the 1st of its month, so this month fills
+                  in once its file is uploaded. The lead figures count the leads each team added,
+                  whoever sold them; sales, paid and conversion count the sales each
+                  team&apos;s closers made.
                 </p>
               }
               rows={rows}
