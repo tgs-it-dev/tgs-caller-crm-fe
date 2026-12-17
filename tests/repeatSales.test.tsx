@@ -93,11 +93,11 @@ it('lists both sales to one lead as rows of their own, and marks the further one
   expect(errors.mock.calls.flat().some((said) => String(said).includes('same key'))).toBe(false)
 })
 
-it('shows the sales made beside Sold in the team comparison', async () => {
+it('shows the sales made in the team comparison, and no second count beside them', async () => {
   render(<TeamStatsScreen />)
   const table = await screen.findByRole('table', { name: 'Figures by team' })
   const heads = within(table).getAllByRole('columnheader').map((head) => head.textContent)
   const cells = within(table).getAllByRole('row')[1].querySelectorAll('td')
-  expect(cells[heads.indexOf('Sold')].textContent).toBe('2')
-  expect(cells[heads.indexOf('Sales made')].textContent).toBe('3')
+  expect(cells[heads.indexOf('Sales')].textContent).toBe('3')
+  expect(heads).not.toContain('Sold')
 })
