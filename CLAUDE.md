@@ -513,6 +513,11 @@ role="super_admin"`, and the API's 403.
   narrowed to the chosen team's. Changing the team resets it, and changing any
   filter goes back to the first page. The list loads and fails on its own, so a
   sales error never hides the team table.
+- **Download sales sheet** saves every sale the dates, team and agent filter match,
+  not the page on screen, through `GET /reporting/sales/export` and
+  `downloadSales()`. The API builds the client's Excel layout and records each
+  download, so nothing is built in the browser. It refuses more than 366 days,
+  and the button is off when there are no sales.
 - **The page opens on this month so far** (`monthToDate()`) and, like Reports,
   sends no `timezone`. It needs no correction step, because the user's zone is
   set before the page renders.

@@ -1,6 +1,7 @@
 import type { components, paths } from '@/lib/generated/schema'
 import { apiUrl } from '@/lib/apiUrl'
 import { authError } from '@/lib/auth'
+import { saveBlob } from '@/lib/dataImports'
 import { displayTimeZone } from '@/lib/format'
 
 export type HistoricalFunnel = components['schemas']['HistoricalFunnel']
@@ -118,6 +119,25 @@ export async function fetchSales(
   })
   if (!res.ok) throw await authError(res)
   return res.json() as Promise<SalesReport>
+}
+
+/**
+ * Saves every sale these filters match as the client's Excel sheet, not one page
+ * of them. The server builds the file and records the download. Super Admin only.
+ */
+export async function downloadSales(
+  range: DateRange,
+  { teamId, closerId }: Pick<SalesQuery, 'teamId' | 'closerId'>,
+  token: string
+): Promise<void> {
+  const query = new URLSearchParams(range)
+  if (teamId) query.set('team_id', teamId)
+  if (closerId) query.set('closer_id', closerId)
+  const res = await fetch(apiUrl(`/reporting/sales/export?${query}`), {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!res.ok) throw await authError(res)
+  saveBlob(await res.blob(), `sales-${range.start}-to-${range.end}.xlsx`)
 }
 
 /** The calendar day `date` falls on in `timeZone` (the user's zone when omitted). */
