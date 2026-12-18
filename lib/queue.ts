@@ -28,6 +28,8 @@ export type CloserQueueEntry = {
   lead_name: string
   lead_phone: string
   fronter_user_id: string | null
+  /** Who sent the transfer; null on an Own Sale, or when none was saved. */
+  fronter_name: string | null
   queued_at: string
   status: CloserQueueStatus
 }

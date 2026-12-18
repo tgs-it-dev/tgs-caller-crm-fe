@@ -1745,7 +1745,11 @@ const MOCK_CLOSER_QUEUE: (Omit<CloserQueueEntry, 'status'> & {
   interaction_id: `int-${1100 + index}`,
   lead_name: QUEUE_LEAD_NAMES[index % QUEUE_LEAD_NAMES.length],
   lead_phone: `+1323555${(2000 + index).toString().slice(-4)}`,
-  fronter_user_id: index % 3 === 0 ? null : `fronter-${(index % 4) + 1}`,
+  ...(index % 3 === 0
+    ? { fronter_user_id: null, fronter_name: null }
+    : index % 2 === 0
+      ? { fronter_user_id: '4', fronter_name: 'Frank Fronter' }
+      : { fronter_user_id: '1', fronter_name: 'Fiona Fronter' }),
   queued_at: new Date(QUEUE_SEEDED_AT - (120 - index * 5) * 1000).toISOString(),
   // Mix pending offers with this closer's open accepted call (index 1).
   status: index === 1 ? 'accepted' : index % 4 === 0 ? 'offered' : 'initiated',
@@ -2066,6 +2070,7 @@ function seedCloserQualification(
       // Screen 6 opens on an already-accepted transfer.
       status: 'accepted',
       fronter_user_id: '1',
+      fronter_name: 'Fiona Fronter',
       closer_user_id: '2',
       created_at: now,
       updated_at: now,
@@ -2079,6 +2084,7 @@ function seedCloserQualification(
       interaction_id: entry.interaction_id,
       status: entry.status,
       fronter_user_id: entry.fronter_user_id,
+      fronter_name: entry.fronter_name,
       closer_user_id: entry.status === 'accepted' ? '2' : null,
       created_at: entry.queued_at,
       updated_at: entry.queued_at,
@@ -2183,6 +2189,7 @@ function seedMockCallback(
     interaction_id: interactionId,
     status: 'accepted',
     fronter_user_id: '1',
+    fronter_name: 'Fiona Fronter',
     closer_user_id: '2',
     created_at: at,
     updated_at: at,
@@ -2402,6 +2409,7 @@ function mockOwnSaleRows(closerId: string | null): CloserQueueEntry[] {
           [lead.first_name, lead.last_name].filter(Boolean).join(' ').trim() || lead.phone_no,
         lead_phone: lead.phone_no,
         fronter_user_id: null,
+        fronter_name: null,
         queued_at: call.created_at,
         status: 'own_sale' as const,
       }
@@ -6006,6 +6014,7 @@ export const handlers = [
       interaction_id: body.interaction_id,
       status: 'offered',
       fronter_user_id: body.fronter_user_id,
+      fronter_name: MOCK_USERS.find((user) => user.id === body.fronter_user_id)?.name ?? null,
       closer_user_id: pinnedId,
       created_at: now,
       updated_at: now,

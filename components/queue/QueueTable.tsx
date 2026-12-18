@@ -56,13 +56,14 @@ function closerColumns(
       },
     },
     {
-      id: 'transfer',
-      header: 'Transfer',
+      id: 'fronter',
+      header: 'Fronter',
       render: (entry) =>
-        entry.status === 'own_sale' ? (
-          <span className="text-slate">-</span>
+        entry.fronter_name ? (
+          // A long name wraps, so it doesn't push Accept off the side.
+          <span className="block max-w-[200px] break-words">{entry.fronter_name}</span>
         ) : (
-          <span className="font-mono text-xs text-slate">{entry.id.slice(0, 8)}…</span>
+          <span className="text-slate">-</span>
         ),
     },
     {
