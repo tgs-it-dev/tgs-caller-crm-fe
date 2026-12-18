@@ -16,19 +16,22 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Row({ label, value }: { label: string; value: string }) {
   const text = value.trim()
   return (
-    <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 sm:gap-x-8">
+    <div className="grid grid-cols-1 gap-1 [&>*]:min-w-0 sm:grid-cols-2 sm:gap-x-8">
       <dt className="text-sm font-normal leading-[150%] text-body-text">{label}</dt>
-      <dd className="text-base font-medium leading-[150%] text-ink">{text || '—'}</dd>
+      <dd className="break-words text-base font-medium leading-[150%] text-ink">{text || '—'}</dd>
     </div>
   )
 }
 
 export function QualificationSnapshot({
   snapshot,
+  transferredBy = null,
   isLoading = false,
   action = null,
 }: {
   snapshot: CloserQualificationSnapshot | null
+  /** The fronter who sent the call; null leaves the line out. */
+  transferredBy?: string | null
   isLoading?: boolean
   /** Sits beside the title, such as the closer's Edit. */
   action?: ReactNode
@@ -40,6 +43,11 @@ export function QualificationSnapshot({
         <h2 className="text-lg font-medium leading-[120%] text-ink">Lead Details</h2>
         {action}
       </div>
+      {transferredBy && (
+        <dl className="mt-4">
+          <Row label="Transferred by:" value={transferredBy} />
+        </dl>
+      )}
       {snapshot ? (
         <div className="mt-4 space-y-6">
           <Section title="Personal">

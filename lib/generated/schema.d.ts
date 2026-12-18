@@ -3446,6 +3446,8 @@ export interface components {
         };
         /** CloserQueueItem */
         CloserQueueItem: {
+            /** Fronter Name */
+            fronter_name: string | null;
             /** Fronter User Id */
             fronter_user_id: string | null;
             /**
@@ -6672,6 +6674,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Fronter Name */
+            fronter_name: string | null;
             /** Fronter User Id */
             fronter_user_id: string | null;
             /**

@@ -85,6 +85,8 @@ type WorkspaceState = {
   dispositionId: string
   savedLabel: string | null
   transferStatus: TransferStatusLabel | null
+  /** The fronter who sent the call; null on an Own Sale. */
+  transferredBy: string | null
   /** Started by the closer on Own Sale: theirs with no transfer to accept. */
   ownSale: boolean
   /** Accept time (`updated_at` once accepted) — drives the header call timer. */
@@ -101,6 +103,7 @@ type WorkspaceAction =
       standing: CallStanding
       options: DispositionResponse[]
       transferStatus: TransferStatusLabel | null
+      transferredBy: string | null
       ownSale: boolean
       callStartedAt: string | null
       savedLabel: string | null
@@ -121,6 +124,7 @@ const initialWorkspace: WorkspaceState = {
   dispositionId: '',
   savedLabel: null,
   transferStatus: null,
+  transferredBy: null,
   ownSale: false,
   callStartedAt: null,
   isLoading: true,
@@ -136,6 +140,7 @@ function workspaceReducer(state: WorkspaceState, action: WorkspaceAction): Works
         standing: action.standing,
         options: action.options,
         transferStatus: action.transferStatus,
+        transferredBy: action.transferredBy,
         ownSale: action.ownSale,
         callStartedAt: action.callStartedAt,
         savedLabel: action.savedLabel,
@@ -313,6 +318,7 @@ function CloserActiveCallWorkspace({
     dispositionId,
     savedLabel,
     transferStatus,
+    transferredBy,
     ownSale,
     callStartedAt,
     isLoading,
@@ -354,6 +360,7 @@ function CloserActiveCallWorkspace({
           standing: loaded.standing,
           options: loaded.options,
           transferStatus,
+          transferredBy: loaded.transfer?.fronter_name ?? null,
           ownSale: loaded.ownSale,
           callStartedAt: loaded.startedAt,
           savedLabel: nextLabel,
@@ -454,6 +461,7 @@ function CloserActiveCallWorkspace({
         <div className="flex flex-col gap-4 lg:col-span-7">
           <QualificationSnapshot
             snapshot={snapshot}
+            transferredBy={transferredBy}
             isLoading={isLoading}
             action={
               canEditDetails ? (

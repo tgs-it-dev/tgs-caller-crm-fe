@@ -337,6 +337,11 @@ line for the workspace.
   `PUT /interactions/{id}/details`).
   It reuses the fronter's `LeadCreateForm` and its checks, with the phone
   locked. Saving updates the lead for everyone and adds a qualification version.
+- **Who sent it.** The Queue's Fronter column and the "Transferred by" line at the top
+  of Lead Details show the transfer's `fronter_name`. With none, as on every Own
+  Sale, the column shows a dash and the line is left out.
+- **Wait time** (`formatWaitTime`) is minutes and seconds under an hour, then "3h 20m",
+  and "2d 2h" from a day. An offer never expires, so waits can run to days.
 
 ## Own Sale
 
