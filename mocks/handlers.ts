@@ -5033,6 +5033,30 @@ export const handlers = [
     )
   }),
 
+  rest.get('/reporting/sales/export', (req, res, ctx) => {
+    const refused = superAdminRefusal(req.headers.get('authorization'))
+    if (refused) return res(ctx.status(refused.status), ctx.json(refused.body))
+
+    const start = req.url.searchParams.get('start')
+    const end = req.url.searchParams.get('end')
+    if (!start || !end) {
+      return res(ctx.status(422), ctx.json(authErrorBody('Field required', 'validation_error')))
+    }
+    if ((Date.parse(end) - Date.parse(start)) / 86_400_000 + 1 > 366) {
+      const message = 'date range cannot exceed 366 days'
+      return res(
+        ctx.status(422),
+        ctx.json(
+          authErrorBody(message, 'reporting.range_too_large', [
+            { field: 'end', in: 'query', message },
+          ])
+        )
+      )
+    }
+    // The mock does not build a workbook; the real sheet comes from the API.
+    return res(ctx.status(200), ctx.delay(800), ctx.body('Mock sales sheet'))
+  }),
+
   rest.get('/reporting/agents', (req, res, ctx) => {
     const authorization = req.headers.get('authorization')
     const refused = adminRefusal(authorization)

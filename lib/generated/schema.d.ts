@@ -2192,6 +2192,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reporting/sales/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download matching sales as an Excel spreadsheet (Super Admin only)
+         * @description Every sale matching the same filters as GET /reporting/sales, newest first.
+         *
+         *     Refuses ranges longer than 366 days (inclusive). Never decrypts account or
+         *     routing numbers; writes at most the last four digits. Records a ``sales.exported``
+         *     audit event with filters and row count only (no customer or row data).
+         */
+        get: operations["export_sales_reporting_sales_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reporting/teams": {
         parameters: {
             query?: never;
@@ -11686,6 +11710,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SalesReportResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    export_sales_reporting_sales_export_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                /** @description IANA name deciding which day the dates mean, e.g. America/New_York. Defaults to the caller's own time zone, so people who share a zone see the same figures for the same dates. */
+                timezone?: string | null;
+                /** @description One team's sales, or every team's when left out. */
+                team_id?: string | null;
+                /** @description Only the sales this closer recorded. */
+                closer_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Excel (.xlsx) export of sales */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
                 };
             };
             /** @description Client Error */
