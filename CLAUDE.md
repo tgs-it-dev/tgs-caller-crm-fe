@@ -337,6 +337,11 @@ line for the workspace.
   `PUT /interactions/{id}/details`).
   It reuses the fronter's `LeadCreateForm` and its checks, with the phone
   locked. Saving updates the lead for everyone and adds a qualification version.
+- **Who sent it.** The Queue's Fronter column and the "Transferred by" line at the top
+  of Lead Details show the transfer's `fronter_name`. With none, as on every Own
+  Sale, the column shows a dash and the line is left out.
+- **Wait time** (`formatWaitTime`) is minutes and seconds under an hour, then "3h 20m",
+  and "2d 2h" from a day. An offer never expires, so waits can run to days.
 
 ## Own Sale
 
@@ -383,7 +388,7 @@ only ever means Team stats' paid over sales.
 - **Qualified can read higher than Team stats' Qualified, and that is correct.**
   Team stats files a lead under its latest fronter outcome, so a transferred lead
   called back later sits under Callback there; here it has still reached
-  Qualified. Transferred and Sold always match Team stats for the same dates.
+  Qualified.
 - **Transferred doesn't claim the closer reached the lead.** The dialer bridge
   isn't recorded. The page says what each bar means in a line under the chart
   rather than in hover text, which a screen reader never reads.
@@ -407,6 +412,9 @@ only ever means Team stats' paid over sales.
   `total` the same figure as the bar above it; so it is handed the funnel that
   came back, never the range that was asked for. Its times are drawn in that
   zone too, with `formatZone()` as the caption.
+- **A lead sold again counts once more for each further sale**, on the day that call
+  began. Its list has a row for each, with `interaction_id` set and a Repeat sale badge;
+  the lead's own row has it null. So a row is the two together, never `lead_id` alone.
 - **A row is a lead:** name (the phone when there is none) and phone, team, date
   added, stage reached ("Added" for a lead that got no further), and its latest
   fronter and closer outcomes, `-` when there are none. Newest added first.
@@ -459,6 +467,14 @@ page.
   out stay on record and in the API, but `shownInHistory()` in `lib/leads.ts` keeps
   them off the table. This page also never names a lead's calls: they are how the
   app groups saves, not something a reader needs.
+- **A Super Admin can correct the name, vehicle, VIN, license plate and policy
+  number here.** Edit on the lead card saves through `PATCH /leads/{id}`; the
+  phone is shown but locked. It shows VIN and license plate together, because
+  the API replaces both and one left out would be erased. Each sale has its own
+  policy number button, saved through `PATCH
+  /interactions/{id}/cart/policy-number`. Both live in `LeadRecordDialogs.tsx`,
+  warn when a closer is on a call with the lead, and read the history again after
+  a save. The QA sale page shares `LeadCard` and `CartCard` but passes no buttons.
 - **Not here, because nothing records it:** a callback's time, and dialer data
   such as call legs and raw events, which stay on the interaction detail screen.
   Reports no longer links there.
@@ -473,14 +489,17 @@ role="super_admin"`, and the API's 403.
 - **The team table counts the leads added during the dates, and where each one
   stands now.** Each lead counts once: Callback and Qualified by its
   latest fronter outcome, Transferred if a closer accepted a transfer on any of
-  its calls, Sold if the latest closer outcome on any of its calls is a sale. A
+  its calls. A further sale to a lead counts once more, as in Reports. A
   range's figures keep moving as its leads are worked. An "All teams" row sits
   under the teams.
+- **It shows Sales, not Sold.** Sales (the API's `sales`) goes by the day of the sale, so
+  it always matches the sales list. The API's `sold` goes by the day the lead was added;
+  that is Reports' Sold, and two such columns side by side confused people.
 - **Two sides, two teams.** The lead figures, and the Reports funnel, go by the
   team that added the lead, whoever sold it. Sales, Paid and Conversion, and the
   sales list, go by the team of the closer who made the sale, saved when they
   took the call, so a later team move doesn't shift it. A fronter's lead sold by
-  another team's closer is Sold on the fronter's team and a sale on the closer's.
+  another team's closer is Sold on the fronter's team in Reports and a sale on the closer's here.
   The note under the table says so.
 - **Conversion is Paid over Sales,** both by date, not by the leads added: the
   sales paid during the dates (a paid month counts on its 1st) over the sales
@@ -488,11 +507,9 @@ role="super_admin"`, and the API's 403.
   "12 of 40". Old sales paid now can take it past 100%, and the rate is shown as
   it is; only the bar stops at full. "n/a" means no sales. This month reads low
   until its file is uploaded, the month after, and the note under the table says
-  so. The two tiles say which they count, "of the leads added in these dates" and
-  "sales made in these dates", since Sold and the sales can differ by a lead added
-  in the range but sold after it.
+  so.
 - **The sales list goes by the day of the sale**, not the day the lead came in,
-  so its count can differ from the table's Sold. Newest first, paged on the
+  so its count can differ from Reports' Sold. Newest first, paged on the
   server (`ServerPaging`, 50 to a page), with totals across every matching sale.
   A sale with no cart shows `-` for its amounts and adds nothing to the sums. No
   card values or policy number come back. A Paid column shows the month it was
@@ -501,6 +518,11 @@ role="super_admin"`, and the API's 403.
   narrowed to the chosen team's. Changing the team resets it, and changing any
   filter goes back to the first page. The list loads and fails on its own, so a
   sales error never hides the team table.
+- **Download sales sheet** saves every sale the dates, team and agent filter match,
+  not the page on screen, through `GET /reporting/sales/export` and
+  `downloadSales()`. The API builds the client's Excel layout and records each
+  download, so nothing is built in the browser. It refuses more than 366 days,
+  and the button is off when there are no sales.
 - **The page opens on this month so far** (`monthToDate()`) and, like Reports,
   sends no `timezone`. It needs no correction step, because the user's zone is
   set before the page renders.
@@ -554,7 +576,9 @@ in `components/stats/`.
 ## VICIdial stats
 
 `/admin/vicidial-stats` shows the dialer's own figures, which the backend syncs
-from VICIdial every 15 minutes into its own tables (`/admin/vicidial/stats/*`).
+from VICIdial into its own tables (`/admin/vicidial/stats/*`): today every 20
+minutes, the last two finished days at 11:00 PKT, and anything else only with Sync
+now.
 Nothing here calls the dialer, and no rate is worked out in the browser: every
 count and rate is the API's. `lib/vicidialStats.ts` holds the calls. The client
 has several dialers, set up on the Dialers page; their figures come combined.
@@ -637,9 +661,11 @@ servers the stats come from, and whose dialer user ID is whose, through
   address needs the password again, and a warning, since a different dialer under an
   old one's name would mix their calls.
 - **One that can't be reached** says what to do (`dialerTrouble`), with our server's
-  address to copy into the dialer's firewall list, and Test again, which syncs it at
-  once if it answers. Until every dialer is connected the page looks again every 15
-  seconds. The test runs in the API and the sync in the worker, so a test that passes
+  address to copy into the dialer's firewall list, and Test again, which only tests.
+  Until every dialer is connected the page looks again every 15 seconds.
+- **Adding a dialer brings nothing in by itself.** Its calls from today come with the
+  next 20-minute sync, and earlier days with Sync now on VICIdial stats, which moves its
+  first day back. The page says so while it waits for its first sync. The test runs in the API and the sync in the worker, so a test that passes
   while the sync can't open the password means the worker has another key, or none.
 - **IDs that belong to nobody:** dialer users taking calls that count for no one.
   Choose whose, or Ignore.

@@ -8,29 +8,20 @@ import { Button } from '@/components/ui/Button'
 import { Checkbox } from '@/components/ui/Checkbox'
 import { Dialog } from '@/components/ui/Dialog'
 import { Input } from '@/components/ui/Input'
-import { Select } from '@/components/ui/Select'
 import { AuthError } from '@/lib/auth'
 import {
   addDialer,
-  daysBack,
   dialerRefusal,
   testDialer,
   updateDialer,
   type DialerItem,
   type DialerTest,
 } from '@/lib/dialers'
-import { formatDay } from '@/lib/format'
 import { withSession } from '@/lib/session'
 import { DIALER_CODE } from '@/lib/vicidialStats'
 
-const PAST = [
-  { days: 30, label: 'Last 30 days' },
-  { days: 90, label: 'Last 90 days' },
-  { days: 365, label: 'Last 12 months' },
-]
-
 /** The fields with room for what the API says about them. The rest goes at the top. */
-const SHOWN_BY_FIELD = ['name', 'base_url', 'api_user', 'api_password', 'history_from']
+const SHOWN_BY_FIELD = ['name', 'base_url', 'api_user', 'api_password']
 
 /** Codes to tick: those in use on the dialer, those already chosen, and any other typed in. */
 function CodePicker({
@@ -130,8 +121,6 @@ export function DialerDialog({
   const [sale, setSale] = useState<string[]>(dialer?.sale_statuses ?? ['SALE'])
   const [transfer, setTransfer] = useState<string[]>(dialer?.fronter_statuses ?? ['XFER', 'RAXFER'])
   const [editingCodes, setEditingCodes] = useState(false)
-  // How many days back; blank keeps a saved dialer's own first day.
-  const [past, setPast] = useState(dialer ? '' : '90')
   // The last test's answer, and the details it was for: changing them asks for another.
   const [test, setTest] = useState<{ key: string; result: DialerTest } | null>(null)
   const [testing, setTesting] = useState(false)
@@ -198,11 +187,10 @@ export function DialerDialog({
               {
                 ...settings,
                 ...(password ? { api_password: password } : {}),
-                ...(past ? { history_from: daysBack(Number(past)) } : {}),
               },
               token
             )
-          : addDialer({ ...settings, api_password: password, history_from: daysBack(Number(past)) }, token)
+          : addDialer({ ...settings, api_password: password }, token)
       )
       onSaved()
     } catch (err) {
@@ -375,21 +363,12 @@ export function DialerDialog({
           </>
         )}
 
-        <div>
-          <Select label="Past calls to bring in" value={past} onChange={(event) => setPast(event.target.value)}>
-            {dialer && <option value="">From {formatDay(dialer.history_from)}, as now</option>}
-            {PAST.map(({ days, label }) => (
-              <option key={days} value={days}>
-                {label}
-              </option>
-            ))}
-          </Select>
-          {problems.history_from && (
-            <p role="alert" className="mt-2 text-xs leading-[150%] text-status-red">
-              {problems.history_from}
-            </p>
-          )}
-        </div>
+        {!dialer && (
+          <p className="text-sm leading-[150%] text-body-text">
+            Once it is added, its calls from today come in within 20 minutes. To bring in earlier days, use
+            Sync now on VICIdial stats.
+          </p>
+        )}
         {dialer && (
           <Checkbox
             label="Bring in this dialer's calls. Turned off, what it already brought in stays."

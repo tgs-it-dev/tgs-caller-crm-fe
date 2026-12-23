@@ -118,31 +118,27 @@ describe('the Dialers page', () => {
     expect(screen.queryByText('East dialer is not connected.')).toBeNull()
   })
 
-  it('syncs a dialer that answers again, and shows it connected without a reload', async () => {
+  it('only tests a dialer that answers again, and shows it connected without a reload', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let works = false
-    const down = { ...WEST, history_from: '2026-11-12' }
     server.use(
-      record('post', '/admin/dialers/test', WORKS),
-      rest.post('/admin/vicidial/stats/sync', async (req, res, ctx) => {
-        sent.push(await req.json())
+      rest.post('/admin/dialers/test', (_req, res, ctx) => {
         works = true
-        return res(ctx.status(202), ctx.json({ jobs: [] }))
+        return res(ctx.json(WORKS))
       }),
       rest.get('/admin/dialers', (_req, res, ctx) =>
         res(
           ctx.json({
             server_ip: null,
-            items: [works ? { ...down, connection: 'ok', error_code: null } : down],
+            items: [works ? { ...WEST, connection: 'ok', error_code: null } : WEST],
           })
         )
       )
     )
+    // Any sync it asked for would be a request the server here doesn't answer, and fail.
     render(<DialersScreen />)
     fireEvent.click(await screen.findByRole('button', { name: 'Test again' }))
-    expect(await screen.findByText('Its calls are coming in now. This page updates by itself.')).toBeTruthy()
-    // None ever came in, so it asks for every day it should have.
-    expect(sent[1]).toMatchObject({ start: '2026-11-12', dialer_id: 'west' })
+    expect(await screen.findByText(/within 20 minutes/)).toBeTruthy()
     await act(() => vi.advanceTimersByTimeAsync(15_100))
     expect(await screen.findByText('Connected')).toBeTruthy()
     expect(screen.queryByText(/answers again/)).toBeNull()
@@ -152,7 +148,6 @@ describe('the Dialers page', () => {
     const down = { ...WEST, error_code: 'dialers.password_unreadable' }
     server.use(
       record('post', '/admin/dialers/test', WORKS),
-      record('post', '/admin/vicidial/stats/sync', { jobs: [] }),
       rest.get('/admin/dialers', (_req, res, ctx) => res(ctx.json({ server_ip: null, items: [down] })))
     )
     render(<DialersScreen />)

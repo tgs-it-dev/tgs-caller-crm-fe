@@ -10,7 +10,13 @@ import { CLOSER_DESK_SEEDS } from '../lib/closer'
 import type { ReconciliationException } from '../lib/exceptions'
 import type { CallLeg, InteractionEvent, InteractionTransfer } from '../lib/interactionDetail'
 import type { InteractionDetailResponse } from '../lib/interactions'
-import type { LeadBulkRow, LeadHistory, LeadHistoryEvent, LeadResponse } from '../lib/leads'
+import type {
+  LeadBulkRow,
+  LeadHistory,
+  LeadHistoryEvent,
+  LeadResponse,
+  LeadUpdate,
+} from '../lib/leads'
 import type { PaidUpload, PolicyLookup } from '../lib/policies'
 import type {
   RetentionSale,
@@ -23,6 +29,7 @@ import { PUSH_INTERVAL_MS, type AgentStatus, type LiveStatus } from '../lib/live
 import type { CloserCallbackEntry, CloserQueueEntry, FronterQueueEntry } from '../lib/queue'
 import {
   checkCart,
+  policyNumberOf,
   digitsOf,
   visibleTail,
   type CartResponse,
@@ -1157,11 +1164,16 @@ function mockFunnelStage(
       const nth = offset + index
       const reached = mockReached(funnel, nth)
       const addedAt = latest - ((nth * 7 * 60_000) % span)
-      const team = teams[nth % teams.length]
+      // The newest row is a second sale to the lead on the row after it.
+      const repeat = nth === 0 && funnel.sold > 1
+      const who = repeat ? 1 : nth
+      const leadAddedAt = latest - ((who * 7 * 60_000) % span)
+      const team = teams[who % teams.length]
       return {
-        lead_id: mockLeadId(reached, nth, addedAt, team.id),
-        lead_name: mockLeadName(nth),
-        lead_phone: mockLeadPhone(nth),
+        lead_id: mockLeadId(mockReached(funnel, who), who, leadAddedAt, team.id),
+        interaction_id: repeat ? 'mock-repeat-sale-call' : null,
+        lead_name: mockLeadName(who),
+        lead_phone: mockLeadPhone(who),
         team_id: team.id,
         team_name: team.name,
         created_at: new Date(addedAt).toISOString(),
@@ -1313,6 +1325,55 @@ const MOCK_STAGE_ORDER: FunnelStage[] = ['leads', 'qualified', 'transferred', 's
  * cart saves; its latest outcomes match its row in the list.
  */
 function mockLeadHistory(leadId: string): LeadHistory | null {
+  const history = mockLeadStory(leadId)
+  if (!history) return null
+  const edits = MOCK_LEAD_EDITS.get(leadId)
+  if (edits) {
+    const { first_name, last_name, ...vehicle } = edits
+    Object.assign(history.lead, vehicle, { lead_name: `${first_name} ${last_name}` })
+  }
+  for (const cart of history.carts) {
+    cart.policy_number = MOCK_POLICY_EDITS.get(cart.interaction_id) ?? cart.policy_number
+  }
+  history.events.push(...(MOCK_LEAD_EDIT_EVENTS.get(leadId) ?? []))
+  return history
+}
+
+/** What a Super Admin corrected from a lead's full view, over its made-up story. */
+const MOCK_LEAD_EDITS = new Map<string, LeadUpdate & { updated_at: string }>()
+const MOCK_POLICY_EDITS = new Map<string, string>()
+const MOCK_LEAD_EDIT_EVENTS = new Map<string, LeadHistoryEvent[]>()
+
+/** A mock lead as GET /leads/{id} returns it, or null when the id names no such lead. */
+function mockStoryLead(leadId: string): LeadResponse | null {
+  const lead = mockLeadHistory(leadId)?.lead
+  if (!lead) return null
+  const named = lead.lead_name === lead.phone_no ? [] : lead.lead_name.split(' ')
+  return {
+    id: lead.id,
+    phone_no: lead.phone_no,
+    source: lead.source,
+    first_name: named[0] ?? null,
+    last_name: named.slice(1).join(' ') || null,
+    vehicle_make: lead.vehicle_make,
+    vehicle_year: lead.vehicle_year,
+    vehicle_model: lead.vehicle_model,
+    vin: lead.vin,
+    license_plate: lead.license_plate,
+    created_at: lead.created_at,
+    updated_at: lead.updated_at,
+  }
+}
+
+function addMockLeadEvent(
+  leadId: string,
+  event: Pick<LeadHistoryEvent, 'kind' | 'changes'> & Partial<LeadHistoryEvent>
+) {
+  const events = MOCK_LEAD_EDIT_EVENTS.get(leadId) ?? []
+  MOCK_LEAD_EDIT_EVENTS.set(leadId, [...events, { at: new Date().toISOString(), ...event }])
+}
+
+function mockLeadStory(leadId: string): LeadHistory | null {
   const parsed = /^mock-lead-(leads|qualified|transferred|sold|paid)-(\d+)-(\d+)-(.+)$/.exec(
     leadId
   )
@@ -1684,7 +1745,11 @@ const MOCK_CLOSER_QUEUE: (Omit<CloserQueueEntry, 'status'> & {
   interaction_id: `int-${1100 + index}`,
   lead_name: QUEUE_LEAD_NAMES[index % QUEUE_LEAD_NAMES.length],
   lead_phone: `+1323555${(2000 + index).toString().slice(-4)}`,
-  fronter_user_id: index % 3 === 0 ? null : `fronter-${(index % 4) + 1}`,
+  ...(index % 3 === 0
+    ? { fronter_user_id: null, fronter_name: null }
+    : index % 2 === 0
+      ? { fronter_user_id: '4', fronter_name: 'Frank Fronter' }
+      : { fronter_user_id: '1', fronter_name: 'Fiona Fronter' }),
   queued_at: new Date(QUEUE_SEEDED_AT - (120 - index * 5) * 1000).toISOString(),
   // Mix pending offers with this closer's open accepted call (index 1).
   status: index === 1 ? 'accepted' : index % 4 === 0 ? 'offered' : 'initiated',
@@ -2005,6 +2070,7 @@ function seedCloserQualification(
       // Screen 6 opens on an already-accepted transfer.
       status: 'accepted',
       fronter_user_id: '1',
+      fronter_name: 'Fiona Fronter',
       closer_user_id: '2',
       created_at: now,
       updated_at: now,
@@ -2018,6 +2084,7 @@ function seedCloserQualification(
       interaction_id: entry.interaction_id,
       status: entry.status,
       fronter_user_id: entry.fronter_user_id,
+      fronter_name: entry.fronter_name,
       closer_user_id: entry.status === 'accepted' ? '2' : null,
       created_at: entry.queued_at,
       updated_at: entry.queued_at,
@@ -2122,6 +2189,7 @@ function seedMockCallback(
     interaction_id: interactionId,
     status: 'accepted',
     fronter_user_id: '1',
+    fronter_name: 'Fiona Fronter',
     closer_user_id: '2',
     created_at: at,
     updated_at: at,
@@ -2341,6 +2409,7 @@ function mockOwnSaleRows(closerId: string | null): CloserQueueEntry[] {
           [lead.first_name, lead.last_name].filter(Boolean).join(' ').trim() || lead.phone_no,
         lead_phone: lead.phone_no,
         fronter_user_id: null,
+        fronter_name: null,
         queued_at: call.created_at,
         status: 'own_sale' as const,
       }
@@ -4972,6 +5041,30 @@ export const handlers = [
     )
   }),
 
+  rest.get('/reporting/sales/export', (req, res, ctx) => {
+    const refused = superAdminRefusal(req.headers.get('authorization'))
+    if (refused) return res(ctx.status(refused.status), ctx.json(refused.body))
+
+    const start = req.url.searchParams.get('start')
+    const end = req.url.searchParams.get('end')
+    if (!start || !end) {
+      return res(ctx.status(422), ctx.json(authErrorBody('Field required', 'validation_error')))
+    }
+    if ((Date.parse(end) - Date.parse(start)) / 86_400_000 + 1 > 366) {
+      const message = 'date range cannot exceed 366 days'
+      return res(
+        ctx.status(422),
+        ctx.json(
+          authErrorBody(message, 'reporting.range_too_large', [
+            { field: 'end', in: 'query', message },
+          ])
+        )
+      )
+    }
+    // The mock does not build a workbook; the real sheet comes from the API.
+    return res(ctx.status(200), ctx.delay(800), ctx.body('Mock sales sheet'))
+  }),
+
   rest.get('/reporting/agents', (req, res, ctx) => {
     const authorization = req.headers.get('authorization')
     const refused = adminRefusal(authorization)
@@ -5593,7 +5686,8 @@ export const handlers = [
   rest.get('/leads/:leadId', (req, res, ctx) => {
     const lead =
       MOCK_LEADS[req.params.leadId as string] ??
-      Object.values(MOCK_LEADS).find((row) => row.id === req.params.leadId)
+      Object.values(MOCK_LEADS).find((row) => row.id === req.params.leadId) ??
+      mockStoryLead(req.params.leadId as string)
     if (!lead) {
       return res(
         ctx.status(404),
@@ -5609,8 +5703,9 @@ export const handlers = [
     if (refused) return res(ctx.status(refused.status), ctx.json(refused.body))
 
     const leadId = req.params.leadId as string
+    const story = mockStoryLead(leadId)
     const existing =
-      MOCK_LEADS[leadId] ?? Object.values(MOCK_LEADS).find((row) => row.id === leadId)
+      MOCK_LEADS[leadId] ?? Object.values(MOCK_LEADS).find((row) => row.id === leadId) ?? story
     if (!existing) {
       return res(
         ctx.status(404),
@@ -5638,6 +5733,37 @@ export const handlers = [
       vin: body.vin?.trim() || null,
       license_plate: body.license_plate?.trim() || null,
       updated_at: now,
+    }
+    if (story) {
+      const fields = [
+        'first_name',
+        'last_name',
+        'vehicle_make',
+        'vehicle_year',
+        'vehicle_model',
+        'vin',
+        'license_plate',
+      ] as const
+      const text = (value: string | number | null | undefined) =>
+        value == null ? null : String(value)
+      const changes = fields
+        .filter((field) => updated[field] !== story[field])
+        .map((field) => ({ field, before: text(story[field]), after: text(updated[field]) }))
+      if (changes.length > 0) {
+        MOCK_LEAD_EDITS.set(leadId, {
+          first_name: updated.first_name!,
+          last_name: updated.last_name!,
+          vehicle_make: updated.vehicle_make!,
+          vehicle_year: updated.vehicle_year!,
+          vehicle_model: updated.vehicle_model!,
+          vin: updated.vin,
+          license_plate: updated.license_plate,
+          updated_at: now,
+        })
+        const actor_name = mockActor(authorization)?.name ?? null
+        addMockLeadEvent(leadId, { kind: 'lead_edited', actor_name, changes })
+      }
+      return res(ctx.status(200), ctx.json(updated))
     }
     MOCK_LEADS[updated.id] = updated
     const teamRow = MOCK_TEAM_LEADS.find((row) => row.id === updated.id)
@@ -5888,6 +6014,7 @@ export const handlers = [
       interaction_id: body.interaction_id,
       status: 'offered',
       fronter_user_id: body.fronter_user_id,
+      fronter_name: MOCK_USERS.find((user) => user.id === body.fronter_user_id)?.name ?? null,
       closer_user_id: pinnedId,
       created_at: now,
       updated_at: now,
@@ -6002,6 +6129,53 @@ export const handlers = [
         routing_number: tails.routing ? `02100${tails.routing}` : null,
       })
     )
+  }),
+
+  // Only a lead's full view calls this, so only a mock lead's cart can be corrected.
+  rest.patch('/interactions/:interactionId/cart/policy-number', async (req, res, ctx) => {
+    const authorization = req.headers.get('authorization')
+    const refused = superAdminRefusal(authorization)
+    if (refused) return res(ctx.status(refused.status), ctx.json(refused.body))
+
+    const interactionId = req.params.interactionId as string
+    const leadId = interactionId.replace(/-call-\d+$/, '')
+    const cart = mockLeadHistory(leadId)?.carts.find((row) => row.interaction_id === interactionId)
+    if (!cart) {
+      return res(
+        ctx.status(404),
+        ctx.json(authErrorBody('this call has no saved card', 'cart.not_found'))
+      )
+    }
+    const number = policyNumberOf(((await req.json()) as { policy_number: string }).policy_number)
+    const same = (other: string | null | undefined) => other?.toLowerCase() === number.toLowerCase()
+    const taken =
+      MOCK_POLICY_SALES.some(
+        (sale) => sale.interaction_id !== interactionId && same(sale.policy_number)
+      ) || [...MOCK_POLICY_EDITS].some(([id, other]) => id !== interactionId && same(other))
+    if (!number || taken) {
+      const message = number
+        ? 'this policy number is already on another sale; check the number'
+        : 'Enter a policy number.'
+      return res(
+        ctx.status(422),
+        ctx.json(
+          authErrorBody(message, 'validation_error', [
+            { field: 'policy_number', in: 'body', message },
+          ])
+        )
+      )
+    }
+    if (number !== cart.policy_number) {
+      addMockLeadEvent(leadId, {
+        kind: 'policy_number_changed',
+        actor_name: mockActor(authorization)?.name ?? null,
+        interaction_id: interactionId,
+        call: 1,
+        changes: [{ field: 'policy_number', before: cart.policy_number, after: number }],
+      })
+      MOCK_POLICY_EDITS.set(interactionId, number)
+    }
+    return res(ctx.status(200), ctx.json({ ...cart, policy_number: number }))
   }),
 
   rest.put('/interactions/:interactionId/cart', async (req, res, ctx) => {

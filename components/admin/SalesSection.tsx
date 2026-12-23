@@ -1,8 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { Download } from 'lucide-react'
 import { Alert } from '@/components/ui/Alert'
 import { Badge } from '@/components/ui/Badge'
+import { Button } from '@/components/ui/Button'
 import { DataTable, type DataColumn } from '@/components/ui/DataTable'
 import { Select } from '@/components/ui/Select'
 import { AuthError } from '@/lib/auth'
@@ -10,7 +12,13 @@ import { formatDateTime, formatMoney } from '@/lib/format'
 import { waitForMocking } from '@/lib/mockReady'
 import { formatMonth } from '@/lib/policies'
 import { POLICY_STATUS_LABEL, POLICY_STATUS_TONE } from '@/lib/retention'
-import { fetchSales, type DateRange, type SaleItem, type SalesReport } from '@/lib/reporting'
+import {
+  downloadSales,
+  fetchSales,
+  type DateRange,
+  type SaleItem,
+  type SalesReport,
+} from '@/lib/reporting'
 import { withSession } from '@/lib/session'
 import { listUsers, type User } from '@/lib/users'
 
@@ -27,6 +35,13 @@ function messageFor(err: unknown): string {
   if (err instanceof AuthError && err.status === 401)
     return 'Your session has ended. Please sign in again.'
   return 'Could not load sales for this range.'
+}
+
+function downloadMessageFor(err: unknown): string {
+  if (err instanceof AuthError && err.code === 'reporting.range_too_large')
+    return `${err.message.charAt(0).toUpperCase()}${err.message.slice(1)}.`
+  if (err instanceof AuthError && (err.status === 401 || err.status === 403)) return messageFor(err)
+  return 'Could not download the sales. Try again.'
 }
 
 function amount(value: string | null) {
@@ -79,6 +94,8 @@ export function SalesSection({ range, teamId }: { range: DateRange; teamId: stri
   const [closerId, setCloserId] = useState('')
   const [offset, setOffset] = useState(0)
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
+  const [preparing, setPreparing] = useState(false)
+  const [downloadProblem, setDownloadProblem] = useState<string | null>(null)
 
   // Adjusting state during render, not in an effect, when the page's filters
   // change: the lint rule this repo enforces forbids the effect form.
@@ -89,6 +106,7 @@ export function SalesSection({ range, teamId }: { range: DateRange; teamId: stri
     setOffset(0)
     setAsked({ range, teamId })
     setLoad({ status: 'loading' })
+    setDownloadProblem(null)
   }
 
   useEffect(() => {
@@ -143,14 +161,44 @@ export function SalesSection({ range, teamId }: { range: DateRange; teamId: stri
     setCloserId(next)
     setOffset(0)
     setLoad({ status: 'loading' })
+    setDownloadProblem(null)
+  }
+
+  async function download() {
+    setPreparing(true)
+    setDownloadProblem(null)
+    try {
+      await withSession((token) =>
+        downloadSales(range, { teamId: teamId || null, closerId: closerId || null }, token)
+      )
+    } catch (err) {
+      setDownloadProblem(downloadMessageFor(err))
+    } finally {
+      setPreparing(false)
+    }
   }
 
   return (
     <DataTable
       title="Sales"
       ariaLabel="Sales made during these dates"
+      actions={
+        <div className="shrink-0">
+          <Button
+            size="small"
+            onClick={() => void download()}
+            isLoading={preparing}
+            loadingText="Preparing..."
+            disabled={!report || report.total === 0}
+          >
+            <Download className="mr-2 h-4 w-4" strokeWidth={2} aria-hidden />
+            Download sales sheet
+          </Button>
+        </div>
+      }
       toolbar={
         <div className="flex flex-col gap-3">
+          {downloadProblem && <Alert>{downloadProblem}</Alert>}
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="w-[220px]">
               <Select

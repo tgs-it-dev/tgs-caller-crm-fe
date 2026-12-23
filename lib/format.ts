@@ -186,16 +186,27 @@ export function formatElapsed(startedAtIso: string, nowMs: number = Date.now()) 
   return `${minutes}:${seconds.toString().padStart(2, '0')}`
 }
 
-/** Zero-padded `mm:ss`, matching the Queue table's "03:12" column. */
+/** A wait of an hour or more as its two largest units; null under an hour. */
+function longWait(minutes: number): [number, 'day' | 'hour' | 'minute'][] | null {
+  const hours = Math.floor(minutes / 60)
+  if (hours < 1) return null
+  if (hours < 24) return [[hours, 'hour'], [minutes % 60, 'minute']]
+  return [[Math.floor(hours / 24), 'day'], [hours % 24, 'hour']]
+}
+
+/** The Queue table's wait: "03:12", then "3h 20m" from an hour and "2d 2h" from a day. */
 export function formatWaitTime(sinceIso: string, nowMs: number = Date.now()) {
   const { minutes, seconds } = elapsedParts(sinceIso, nowMs)
+  const long = longWait(minutes)
+  if (long) return long.map(([count, unit]) => `${count}${unit[0]}`).join(' ')
   return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
 }
 
 /** Spoken form, so screen readers don't read "03:12" as digits. */
 export function formatWaitTimeLabel(sinceIso: string, nowMs: number = Date.now()) {
   const { minutes, seconds } = elapsedParts(sinceIso, nowMs)
-  return `${minutes} minute${minutes === 1 ? '' : 's'} ${seconds} second${seconds === 1 ? '' : 's'}`
+  const parts = longWait(minutes) ?? [[minutes, 'minute'], [seconds, 'second']]
+  return parts.map(([count, unit]) => `${count} ${unit}${count === 1 ? '' : 's'}`).join(' ')
 }
 
 /** Fronter Queue Wait Time — "3 min 12 sec" via moment. */

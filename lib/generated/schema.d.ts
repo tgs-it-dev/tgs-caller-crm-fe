@@ -16,7 +16,7 @@ export interface paths {
         put?: never;
         /**
          * Add a dialer
-         * @description Then its past calls are brought in, from `history_from` on.
+         * @description Brings nothing in: new calls come with the next sync, and the past with Sync now.
          */
         post: operations["add_dialer_admin_dialers_post"];
         delete?: never;
@@ -142,7 +142,7 @@ export interface paths {
         head?: never;
         /**
          * Change a dialer
-         * @description Moving `history_from` back brings the new days in; moving it on deletes nothing.
+         * @description Moving `history_from` brings nothing in and deletes nothing: Sync now does that.
          */
         patch: operations["change_dialer_admin_dialers__dialer_id__patch"];
         trace?: never;
@@ -1161,6 +1161,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/interactions/{interaction_id}/cart/policy-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Correct a saved cart's policy number (Super Admin only)
+         * @description Update only ``policy_number`` on an existing cart, including on closed calls.
+         *
+         *     Amounts, card details, expiry, ``saved_by_user_id``, and any pending or approved
+         *     card edit requests are left untouched. Submitting the exact same cleaned policy
+         *     number is a no-op and records no audit event; changing only its case counts as a
+         *     real change.
+         */
+        patch: operations["update_cart_policy_number_interactions__interaction_id__cart_policy_number_patch"];
+        trace?: never;
+    };
     "/interactions/{interaction_id}/cart/reveal": {
         parameters: {
             query?: never;
@@ -2159,6 +2184,30 @@ export interface paths {
          *     payment is returned.
          */
         get: operations["sales_reporting_sales_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reporting/sales/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download matching sales as an Excel spreadsheet (Super Admin only)
+         * @description Every sale matching the same filters as GET /reporting/sales, newest first.
+         *
+         *     Refuses ranges longer than 366 days (inclusive). Never decrypts account or
+         *     routing numbers; writes at most the last four digits. Records a ``sales.exported``
+         *     audit event with filters and row count only (no customer or row data).
+         */
+        get: operations["export_sales_reporting_sales_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3397,6 +3446,8 @@ export interface components {
         };
         /** CloserQueueItem */
         CloserQueueItem: {
+            /** Fronter Name */
+            fronter_name: string | null;
             /** Fronter User Id */
             fronter_user_id: string | null;
             /**
@@ -3601,9 +3652,9 @@ export interface components {
             fronter_statuses: string[];
             /**
              * History From
-             * Format: date
+             * @description The first day it has figures from. Today, if left out
              */
-            history_from: string;
+            history_from?: string | null;
             /** Name */
             name: string;
             /**
@@ -3691,7 +3742,7 @@ export interface components {
             /**
              * History From
              * Format: date
-             * @description The first day in the range it has figures from
+             * @description The first day it has figures from
              */
             history_from: string;
             /**
@@ -4095,7 +4146,7 @@ export interface components {
         };
         /**
          * FunnelLead
-         * @description One lead behind a funnel number.
+         * @description One row behind a funnel number: a lead, or a further sale call on it.
          */
         FunnelLead: {
             /** Closer Outcome */
@@ -4107,6 +4158,8 @@ export interface components {
             created_at: string;
             /** Fronter Outcome */
             fronter_outcome: string | null;
+            /** Interaction Id */
+            interaction_id: string | null;
             /**
              * Lead Id
              * Format: uuid
@@ -4678,7 +4731,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "added" | "lead_edited" | "fronter_outcome" | "own_sale_started" | "qualification" | "transfer_offered" | "transfer_accepted" | "transfer_rejected" | "cart_saved" | "closer_outcome" | "sold" | "do_not_call";
+            kind: "added" | "lead_edited" | "fronter_outcome" | "own_sale_started" | "qualification" | "transfer_offered" | "transfer_accepted" | "transfer_rejected" | "cart_saved" | "policy_number_changed" | "closer_outcome" | "sold" | "do_not_call";
             /** Outcome */
             outcome?: string | null;
             /** Previous Outcome */
@@ -5186,6 +5239,14 @@ export interface components {
             policy_number: string;
             /** Row */
             row: number;
+        };
+        /**
+         * PolicyNumberUpdateRequest
+         * @description Super Admin correction of a saved cart's policy number.
+         */
+        PolicyNumberUpdateRequest: {
+            /** Policy Number */
+            policy_number: string;
         };
         /**
          * PolicySale
@@ -6613,6 +6674,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Fronter Name */
+            fronter_name: string | null;
             /** Fronter User Id */
             fronter_user_id: string | null;
             /**
@@ -9623,6 +9686,50 @@ export interface operations {
             };
         };
     };
+    update_cart_policy_number_interactions__interaction_id__cart_policy_number_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyNumberUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     reveal_cart_numbers_interactions__interaction_id__cart_reveal_post: {
         parameters: {
             query?: never;
@@ -11607,6 +11714,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SalesReportResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    export_sales_reporting_sales_export_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                /** @description IANA name deciding which day the dates mean, e.g. America/New_York. Defaults to the caller's own time zone, so people who share a zone see the same figures for the same dates. */
+                timezone?: string | null;
+                /** @description One team's sales, or every team's when left out. */
+                team_id?: string | null;
+                /** @description Only the sales this closer recorded. */
+                closer_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Excel (.xlsx) export of sales */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
                 };
             };
             /** @description Client Error */
