@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/Input'
 import { PageShell } from '@/components/ui/PageShell'
 import { Select } from '@/components/ui/Select'
 import { StatCard } from '@/components/ui/StatCard'
-import { AuthError, isQaManager, isSuperAdmin, isTeamAdmin, type Role } from '@/lib/auth'
+import { AuthError, isQaManager, isReadOnly, isSuperAdmin, isTeamAdmin, seesEverything, type Role } from '@/lib/auth'
 import { waitForMocking } from '@/lib/mockReady'
 import { withSession } from '@/lib/session'
 import { listTeams, type Team } from '@/lib/teams'
@@ -53,11 +53,12 @@ const ROLE_BADGE_TONE: Record<StaffRole, 'teal' | 'amber' | 'neutral' | 'red'> =
   retention: 'amber',
   closer: 'teal',
   fronter: 'neutral',
+  viewer: 'neutral',
 }
 
 /** Role filter options for the signed-in actor's scope. */
 function filterableRoles(actorRoles: readonly Role[]): StaffRole[] {
-  if (isSuperAdmin(actorRoles)) return STAFF_ROLES
+  if (seesEverything(actorRoles)) return STAFF_ROLES
   if (isQaManager(actorRoles) && !isTeamAdmin(actorRoles)) {
     return STAFF_ROLES.filter((role) => role === 'qa_manager' || role === 'qa_agent')
   }
@@ -190,7 +191,9 @@ export function UsersScreen() {
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('')
   const [search, setSearch] = useState('')
-  const saView = Boolean(signedIn && isSuperAdmin(signedIn.roles))
+  // View Only reads the Super Admin's roster, with no way to add or change anyone.
+  const saView = Boolean(signedIn && seesEverything(signedIn.roles))
+  const readOnly = Boolean(signedIn && isReadOnly(signedIn.roles))
   // QA Manager desk (not also a Team Admin / SA) — narrower list and create ceiling.
   const qaView = Boolean(
     signedIn && isQaManager(signedIn.roles) && !isSuperAdmin(signedIn.roles) && !isTeamAdmin(signedIn.roles),
@@ -349,20 +352,24 @@ export function UsersScreen() {
           <Badge>Inactive</Badge>
         ),
     },
-    {
-      id: 'actions',
-      header: 'Actions',
-      align: 'right',
-      render: (user) => (
-        <button
-          type="button"
-          onClick={() => setEditing({ user })}
-          className="font-medium text-navy underline hover:text-black"
-        >
-          Edit<span className="sr-only"> {user.name}</span>
-        </button>
-      ),
-    },
+    ...(readOnly
+      ? []
+      : [
+          {
+            id: 'actions',
+            header: 'Actions',
+            align: 'right',
+            render: (user: User) => (
+              <button
+                type="button"
+                onClick={() => setEditing({ user })}
+                className="font-medium text-navy underline hover:text-black"
+              >
+                Edit<span className="sr-only"> {user.name}</span>
+              </button>
+            ),
+          } satisfies DataColumn<User>,
+        ]),
   ]
 
   const activeFilterChips: { key: string; label: string; clear: () => void }[] = []
@@ -468,14 +475,16 @@ export function UsersScreen() {
             }
             pageSize={10}
             actions={
-              <div className="w-[140px]">
-                <Button size="small" onClick={() => setEditing({ user: null })}>
-                  <span className="flex items-center justify-center gap-2">
-                    <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />
-                    Add User
-                  </span>
-                </Button>
-              </div>
+              readOnly ? undefined : (
+                <div className="w-[140px]">
+                  <Button size="small" onClick={() => setEditing({ user: null })}>
+                    <span className="flex items-center justify-center gap-2">
+                      <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />
+                      Add User
+                    </span>
+                  </Button>
+                </div>
+              )
             }
             toolbar={
               <div className="flex flex-col gap-3">

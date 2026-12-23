@@ -8,7 +8,8 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { DataTable, type DataColumn } from '@/components/ui/DataTable'
 import { PageShell } from '@/components/ui/PageShell'
-import { AuthError } from '@/lib/auth'
+import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
+import { AuthError, isReadOnly } from '@/lib/auth'
 import { formatDateTime } from '@/lib/format'
 import { waitForMocking } from '@/lib/mockReady'
 import { withSession } from '@/lib/session'
@@ -33,6 +34,9 @@ function messageFor(err: unknown): string {
 }
 
 export function TeamsScreen() {
+  const { user } = useCurrentUser()
+  // View Only reads the list; adding and editing are for a Super Admin.
+  const readOnly = Boolean(user && isReadOnly(user.roles))
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
   const [editing, setEditing] = useState<Editing>(null)
   const [reloads, setReloads] = useState(0)
@@ -75,23 +79,27 @@ export function TeamsScreen() {
         <span className="whitespace-nowrap">{formatDateTime(team.created_at)}</span>
       ),
     },
-    {
-      id: 'actions',
-      header: 'Actions',
-      align: 'right',
-      render: (team) => (
-        <button
-          type="button"
-          onClick={() => setEditing({ team })}
-          className="font-medium text-navy underline hover:text-black"
-        >
-          Edit<span className="sr-only"> {team.name}</span>
-        </button>
-      ),
-    },
+    ...(readOnly
+      ? []
+      : [
+      {
+        id: 'actions',
+        header: 'Actions',
+        align: 'right',
+        render: (team: Team) => (
+          <button
+            type="button"
+            onClick={() => setEditing({ team })}
+            className="font-medium text-navy underline hover:text-black"
+          >
+            Edit<span className="sr-only"> {team.name}</span>
+          </button>
+        ),
+      } satisfies DataColumn<Team>,
+        ]),
   ]
 
-  const tableActions = (
+  const tableActions = readOnly ? undefined : (
     <div className="w-[140px]">
       <Button size="small" onClick={() => setEditing({ team: null })}>
         <span className="flex items-center justify-center gap-2">

@@ -8,7 +8,7 @@ import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
 import { Alert } from '@/components/ui/Alert'
 import { PageShell } from '@/components/ui/PageShell'
 import { Select } from '@/components/ui/Select'
-import { AuthError, isSuperAdmin } from '@/lib/auth'
+import { AuthError, seesEverything } from '@/lib/auth'
 import { formatDayRange, formatZone } from '@/lib/format'
 import { waitForMocking } from '@/lib/mockReady'
 import {
@@ -63,7 +63,7 @@ export function HistoricalFunnel() {
   const [teams, setTeams] = useState<Team[]>([])
   // A Team Admin has no choice to make: the server keeps them to their own team.
   const { user } = useCurrentUser()
-  const picksTeam = Boolean(user && isSuperAdmin(user.roles))
+  const picksTeam = Boolean(user && seesEverything(user.roles))
 
   /** Read a different window. The figures on screen answered the old one. */
   const select = (next: Selection) => {

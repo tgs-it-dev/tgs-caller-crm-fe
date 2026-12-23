@@ -3,7 +3,7 @@ import { RequireRole } from '@/components/auth/RequireRole'
 import { QaItemScreen } from '@/components/qa/QaItemScreen'
 import type { Role } from '@/lib/auth'
 
-const QA_OVERSIGHT_ROLES: readonly Role[] = ['super_admin', 'qa_manager']
+const QA_OVERSIGHT_ROLES: readonly Role[] = ['super_admin', 'qa_manager', 'viewer']
 
 export default function AdminQaItemPage() {
   return (

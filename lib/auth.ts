@@ -5,8 +5,12 @@ import { clientContextHeaders, SIGN_IN_WAIT_MS } from '@/lib/clientContext'
 import type { TimeZoneName } from '@/lib/format'
 import { deleteSession, saveSession, type SavedSession } from '@/lib/sessionStore'
 
-/** Role literals from the frozen OpenAPI `UserResponse.roles` enum. */
-export type Role = components['schemas']['UserResponse']['roles'][number]
+/**
+ * Role literals from the frozen OpenAPI `UserResponse.roles` enum, plus
+ * `viewer` (View Only): it joins the generated union once the backend ships the
+ * role and `npm run gen:api-client` is re-run, and then this can go.
+ */
+export type Role = components['schemas']['UserResponse']['roles'][number] | 'viewer'
 
 export type LoginRequest = components['schemas']['LoginRequest']
 export type TokenResponse = components['schemas']['TokenResponse']
@@ -37,6 +41,8 @@ const ROLE_LANDING: Record<Role, string> = {
   retention: '/retention',
   // Super Admin modules are Users / Teams / Campaigns — not the Team Admin dashboard.
   super_admin: '/admin/users',
+  // View Only opens on the same dashboard a Team Admin sees, over every team.
+  viewer: '/admin',
 }
 
 export async function authError(res: Response): Promise<AuthError> {
@@ -133,15 +139,21 @@ const ROLE_PRIORITY: Role[] = [
   'fronter',
   'qa_agent',
   'retention',
+  'viewer',
 ]
 
 /**
  * Whether any held role meets a gate. Super Admin inherits every Team Admin
- * surface; QA Manager is never treated as Team Admin; every other requirement
- * is an exact match.
+ * surface; View Only opens every Team Admin and Super Admin screen (and nothing
+ * else: it is never a closer, fronter, QA or Retention role), and its screens
+ * hide every control that writes. QA Manager is never treated as Team Admin;
+ * every other requirement is an exact match.
  */
 export function roleSatisfies(held: readonly Role[], required: Role): boolean {
   if (required === 'administrator' && held.includes('super_admin')) return true
+  if ((required === 'administrator' || required === 'super_admin') && held.includes('viewer')) {
+    return true
+  }
   return held.includes(required)
 }
 
@@ -152,10 +164,11 @@ export function roleSatisfies(held: readonly Role[], required: Role): boolean {
  */
 export function adminDeskRole(
   roles: readonly Role[],
-): 'super_admin' | 'administrator' | 'qa_manager' | null {
+): 'super_admin' | 'administrator' | 'qa_manager' | 'viewer' | null {
   if (roles.includes('super_admin')) return 'super_admin'
   if (roles.includes('administrator')) return 'administrator'
   if (roles.includes('qa_manager')) return 'qa_manager'
+  if (roles.includes('viewer')) return 'viewer'
   return null
 }
 
@@ -172,6 +185,28 @@ export function retentionDeskRole(roles: readonly Role[]): 'retention' | null {
 /** Super Admin has no team pin — never invent a fake membership in the UI. */
 export function isSuperAdmin(roles: readonly Role[]): boolean {
   return roles.includes('super_admin')
+}
+
+/**
+ * View Only: reads everything a Super Admin reads, across every team, and
+ * changes nothing. It is the lowest admin desk, so anybody who also holds a
+ * working role is not read-only (`isReadOnly`).
+ */
+export function isViewer(roles: readonly Role[]): boolean {
+  return roles.includes('viewer')
+}
+
+/** Whether the person sees every team's data in full: a Super Admin or View Only. */
+export function seesEverything(roles: readonly Role[]): boolean {
+  return roles.includes('super_admin') || roles.includes('viewer')
+}
+
+/**
+ * Whether write controls stay hidden: View Only and nothing that works the CRM.
+ * The API refuses the writes as well; this keeps people from asking.
+ */
+export function isReadOnly(roles: readonly Role[]): boolean {
+  return roles.includes('viewer') && adminDeskRole(roles) === 'viewer'
 }
 
 /** Team Admin role held as such — Super Admin and QA Manager are not this. */
@@ -197,6 +232,7 @@ const DESK_LABEL: Record<Role, string> = {
   qa_agent: 'CRM — QA Agent',
   retention: 'CRM - Retention',
   super_admin: 'CRM — Super Admin',
+  viewer: 'CRM — View Only',
 }
 
 const ROLE_NAME: Record<Role, string> = {
@@ -207,6 +243,7 @@ const ROLE_NAME: Record<Role, string> = {
   qa_agent: 'QA Agent',
   retention: 'Retention',
   super_admin: 'Super Admin',
+  viewer: 'View Only',
 }
 
 export function primaryRole(roles: Role[]): Role | null {

@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/Badge'
 import { DataTable, type DataColumn } from '@/components/ui/DataTable'
 import { PageShell } from '@/components/ui/PageShell'
 import { StatCard } from '@/components/ui/StatCard'
-import { AuthError, isSuperAdmin } from '@/lib/auth'
+import { AuthError, isSuperAdmin, seesEverything } from '@/lib/auth'
 import { displayTimeZone, formatDateTime, formatMoney, formatPhone } from '@/lib/format'
 import {
   downloadText,
@@ -160,7 +160,10 @@ const SKIPPED_COLUMNS: DataColumn<PolicySkipped>[] = [
  */
 export function PolicyLookupScreen() {
   const { user } = useCurrentUser()
-  const superAdmin = Boolean(user && isSuperAdmin(user.roles))
+  // Amounts, the team and Open are for whoever sees everything; marking Paid and undoing
+  // an upload change the books, so they stay a Super Admin's.
+  const superAdmin = Boolean(user && seesEverything(user.roles))
+  const canMarkPaid = Boolean(user && isSuperAdmin(user.roles))
 
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
@@ -331,7 +334,7 @@ export function PolicyLookupScreen() {
               ))}
             </div>
 
-            {superAdmin && (result.saved || result.lookup.matches.length > 0) && (
+            {canMarkPaid && (result.saved || result.lookup.matches.length > 0) && (
               <MarkPaidPanel
                 // A new lookup, or undoing what it saved, starts the step afresh.
                 key={markRun}
@@ -378,7 +381,9 @@ export function PolicyLookupScreen() {
           </section>
         )}
 
-        {superAdmin && <PaidUploadsSection reloadKey={uploadsKey} onUndone={undone} />}
+        {superAdmin && (
+          <PaidUploadsSection reloadKey={uploadsKey} onUndone={undone} readOnly={!canMarkPaid} />
+        )}
       </div>
 
       {summaryOf && (

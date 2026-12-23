@@ -13,6 +13,8 @@ export type Permission = 'stats.vicidial.view' | 'stats.vicidial.sync' | 'stats.
 const ROLE_PERMISSIONS: Partial<Record<Role, readonly Permission[]>> = {
   super_admin: ['stats.vicidial.view', 'stats.vicidial.sync', 'stats.vicidial.config'],
   administrator: ['stats.vicidial.view'],
+  // View Only reads the dialer's figures; it never syncs or sets a dialer up.
+  viewer: ['stats.vicidial.view'],
 }
 
 /** Whether any of these roles carries the permission. */

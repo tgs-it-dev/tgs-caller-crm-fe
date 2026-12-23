@@ -10,7 +10,8 @@ import { Alert } from '@/components/ui/Alert'
 import { Badge } from '@/components/ui/Badge'
 import { DataTable, type DataColumn } from '@/components/ui/DataTable'
 import { PageShell } from '@/components/ui/PageShell'
-import { AuthError } from '@/lib/auth'
+import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
+import { AuthError, isReadOnly } from '@/lib/auth'
 import { revealCartNumbers, type CartNumbers } from '@/lib/cart'
 import { formatDateTime, formatMoney, formatPhone, localZoneName } from '@/lib/format'
 import { SOURCE_LABEL } from '@/lib/leadSource'
@@ -668,6 +669,9 @@ export function LeadDetailScreen() {
   const params = useSearchParams()
   const leadId = params.get('id') ?? ''
   const back = BACK_FROM[params.get('from') ?? ''] ?? REPORTS
+  // View Only reads the whole record: no edits, and a card's full numbers stay masked.
+  const { user } = useCurrentUser()
+  const readOnly = Boolean(user && isReadOnly(user.roles))
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
   const [editing, setEditing] = useState<'lead' | Cart | null>(null)
   const [saves, setSaves] = useState(0)
@@ -725,9 +729,9 @@ export function LeadDetailScreen() {
         <>
           <LeadRecord
             history={load.history}
-            revealable
-            onEditLead={() => setEditing('lead')}
-            onEditPolicy={setEditing}
+            revealable={!readOnly}
+            onEditLead={readOnly ? undefined : () => setEditing('lead')}
+            onEditPolicy={readOnly ? undefined : setEditing}
           />
           {editing === 'lead' && (
             <LeadDetailsDialog history={load.history} onClose={close} onSaved={saved} />
