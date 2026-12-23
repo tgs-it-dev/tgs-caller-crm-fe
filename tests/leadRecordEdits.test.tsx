@@ -3,13 +3,17 @@ import { rest } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeadDetailScreen, LeadRecord } from '@/components/admin/LeadDetailScreen'
-import { ACCESS_TOKEN_KEY } from '@/lib/auth'
+import { ACCESS_TOKEN_KEY, type Role } from '@/lib/auth'
 import type { LeadHistory, LeadResponse } from '@/lib/leads'
 
 // A Super Admin's corrections from a lead's full view, against MSW.
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams('id=lead-1'),
+}))
+const signedIn = vi.hoisted(() => ({ roles: ['super_admin'] as Role[] }))
+vi.mock('@/components/auth/CurrentUserProvider', () => ({
+  useCurrentUser: () => ({ status: 'ready', user: { id: '8', name: 'Sam', roles: signedIn.roles } }),
 }))
 
 const AT = '2026-12-01T15:00:00Z'
@@ -74,6 +78,7 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterAll(() => server.close())
 beforeEach(() => {
   sent = []
+  signedIn.roles = ['super_admin']
   history = {
     lead: {
       id: 'lead-1',
@@ -189,6 +194,13 @@ describe('editing from the lead page', () => {
     await screen.findByText(/A closer is on a call with this lead/)
     fireEvent.change(await field(/Policy number/), { target: { value: 'AW101' } })
     await waitFor(() => expect(save().disabled).toBe(false))
+  })
+
+  it('lets View Only see full card numbers, with nothing to edit', async () => {
+    signedIn.roles = ['viewer']
+    render(<LeadDetailScreen />)
+    expect(await screen.findAllByRole('button', { name: 'Show full numbers' })).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /^(Edit|Add policy)/ })).toBeNull()
   })
 
   it('has no edit buttons where none are passed', () => {

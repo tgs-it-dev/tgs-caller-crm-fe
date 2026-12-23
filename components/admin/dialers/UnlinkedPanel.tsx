@@ -17,10 +17,13 @@ export function UnlinkedPanel({
   ids,
   users,
   onChanged,
+  readOnly = false,
 }: {
   ids: UnlinkedId[]
   users: User[]
   onChanged: () => void
+  /** View Only sees them, with no way to link or ignore one. */
+  readOnly?: boolean
 }) {
   const [chosen, setChosen] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
@@ -52,7 +55,9 @@ export function UnlinkedPanel({
       toolbar={
         <div className="space-y-3">
           <p className="text-sm leading-[140%] text-slate">
-            Choose whose each one is, and their calls count for that person. Ignore one that is nobody here.
+            {readOnly
+              ? 'Their calls count for nobody until a Super Admin links each one to a person.'
+              : 'Choose whose each one is, and their calls count for that person. Ignore one that is nobody here.'}
           </p>
           {problem && <Alert>{problem}</Alert>}
         </div>
@@ -76,61 +81,65 @@ export function UnlinkedPanel({
           header: 'Last call',
           render: (row) => (row.last_active ? formatDay(row.last_active) : '-'),
         },
-        {
-          id: 'whose',
-          header: 'Whose is it?',
-          render: (row) => (
-            <div className="flex items-center gap-3">
-              <div className="w-[190px]">
-                <Select
-                  size="small"
-                  aria-label={`Whose is ${row.vicidial_user_id} on ${row.dialer_name}?`}
-                  value={chosen[keyOf(row)] ?? ''}
-                  onChange={(event) => setChosen((held) => ({ ...held, [keyOf(row)]: event.target.value }))}
-                >
-                  <option value="">Choose a person</option>
-                  {free.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div className="w-[80px]">
-                <Button
-                  size="small"
-                  disabled={!chosen[keyOf(row)] || busy !== null}
-                  onClick={() =>
-                    void act(row, (token) =>
-                      saveLinks(
-                        [
-                          {
-                            user_id: chosen[keyOf(row)],
-                            dialer_id: row.dialer_id,
-                            vicidial_user_id: row.vicidial_user_id,
-                          },
-                        ],
-                        token
-                      )
-                    )
-                  }
-                >
-                  Link
-                </Button>
-              </div>
-              <button
-                type="button"
-                disabled={busy !== null}
-                aria-label={`Ignore ${row.vicidial_user_id} on ${row.dialer_name}`}
-                onClick={() => void act(row, (token) => ignoreId(row.dialer_id, row.vicidial_user_id, token))}
-                className="text-sm font-semibold text-ink underline disabled:text-slate"
-              >
-                Ignore
-              </button>
-            </div>
-          ),
-        },
+        ...(readOnly ? [] : [whoseColumn()]),
       ]}
     />
   )
+
+  function whoseColumn() {
+    return {
+      id: 'whose',
+      header: 'Whose is it?',
+      render: (row: UnlinkedId) => (
+        <div className="flex items-center gap-3">
+          <div className="w-[190px]">
+            <Select
+              size="small"
+              aria-label={`Whose is ${row.vicidial_user_id} on ${row.dialer_name}?`}
+              value={chosen[keyOf(row)] ?? ''}
+              onChange={(event) => setChosen((held) => ({ ...held, [keyOf(row)]: event.target.value }))}
+            >
+              <option value="">Choose a person</option>
+              {free.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="w-[80px]">
+            <Button
+              size="small"
+              disabled={!chosen[keyOf(row)] || busy !== null}
+              onClick={() =>
+                void act(row, (token) =>
+                  saveLinks(
+                    [
+                      {
+                        user_id: chosen[keyOf(row)],
+                        dialer_id: row.dialer_id,
+                        vicidial_user_id: row.vicidial_user_id,
+                      },
+                    ],
+                    token
+                  )
+                )
+              }
+            >
+              Link
+            </Button>
+          </div>
+          <button
+            type="button"
+            disabled={busy !== null}
+            aria-label={`Ignore ${row.vicidial_user_id} on ${row.dialer_name}`}
+            onClick={() => void act(row, (token) => ignoreId(row.dialer_id, row.vicidial_user_id, token))}
+            className="text-sm font-semibold text-ink underline disabled:text-slate"
+          >
+            Ignore
+          </button>
+        </div>
+      ),
+    }
+  }
 }

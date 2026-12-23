@@ -130,18 +130,28 @@ changes nothing. It is for people who need to look, not work. It lands on `/admi
 - **The backend has to know the role.** `Role` in `lib/auth.ts` adds `'viewer'` to
   the generated union until the backend ships it and `npm run gen:api-client` is run;
   then drop the `| 'viewer'`. Until then the API answers a viewer's calls with 403.
-  The API must refuse every write for it (the FE only hides controls) and send it the
-  Super Admin's reads. Never give it `POST /interactions/{id}/cart/reveal`: View Only
-  sees cards masked.
+  The API refuses every write for it (the FE only hides controls) and sends it every
+  Super Admin read. It may still send its own session's requests, the policy lookup
+  and `POST /interactions/{id}/cart/reveal`: View Only sees a card's full numbers,
+  logged like a Super Admin's look.
 - **Gates:** `roleSatisfies` lets `viewer` through any `administrator` or `super_admin`
   gate that is not `exact`. Pages with an `exact` list name it (QA oversight, admin
-  Retention). Not for it: Data upload, Screenshots, Dialers, Leads, Upload (Retention).
-- **Nav:** `VIEWER_NAV` is the dashboard plus the Super Admin's list minus
-  `NOT_FOR_VIEWERS`.
+  Retention, Data upload, Screenshots, Dialers). Not for it: Leads and Upload
+  (Retention), which only add.
+- **Read-only screens:** Dialers shows every dialer, the agents with their dialer and
+  ID as text, Download list and the IDs that belong to nobody, without Add, Edit, Test
+  again, Upload list, Link or Ignore. Data upload is Past uploads alone, without New
+  passwords or Undo. Screenshots is the Super Admin's list as it is.
+- **Nav:** `VIEWER_NAV` is the dashboard plus the Super Admin's whole list. Dialers'
+  item drops its `stats.vicidial.config` permission there, since View Only reads the
+  page without holding it.
+- **Permissions stay the view one.** The API gives View Only every permission, but
+  refuses its writes first; here it holds only `stats.vicidial.view`, so Sync now,
+  the Dialers page's controls and the Users form's Dialer section stay hidden.
 - **Two helpers:** `seesEverything(roles)` (Super Admin or viewer) decides what is
-  *shown* (every team, amounts, Open lead); `isReadOnly(roles)` decides what is
-  *hidden* (Add and Edit on Users, Teams, Campaigns; targets; lead edits; Retention
-  status; Paid uploads' Undo). Mark as Paid, card decisions and QA moves already keyed
+  *shown* (every team, amounts, Open lead, a card's full numbers); `isReadOnly(roles)`
+  decides what is *hidden* (Add and Edit on Users, Teams, Campaigns; targets; lead
+  edits; Retention status; Paid uploads' Undo; the Dialers and Data upload controls). Mark as Paid, card decisions and QA moves already keyed
   on `super_admin` or the QA roles, so a viewer never has them.
 - **Made by a Super Admin** on Users: "View Only" is one more role checkbox, company
   wide like QA, so it has no team and stands alone.
@@ -480,7 +490,7 @@ page.
   answers, through the same `snapshotExtras()` and `snapshotValue()` as the
   interaction screen's Qualification panel, minus the lead's own fields
   (`ON_THE_LEAD`), which the form also carries.
-- **A cart is masked, and a Super Admin can ask to see its full numbers.** Show
+- **A cart is masked, and a Super Admin or View Only can ask to see its full numbers.** Show
   full numbers calls `POST /interactions/{id}/cart/reveal` through
   `revealCartNumbers()` in `lib/cart.ts`, which the API records in the audit
   trail every time, so it is asked only on a click and never on load. The numbers
@@ -677,7 +687,7 @@ has several dialers, set up on the Dialers page; their figures come combined.
 
 ## Dialers
 
-`/admin/dialers` (`stats.vicidial.config`, a Super Admin's) sets up the VICIdial
+`/admin/dialers` (`stats.vicidial.config`, a Super Admin's; View Only reads it) sets up the VICIdial
 servers the stats come from, and whose dialer user ID is whose, through
 `lib/dialers.ts`. One agent has one dialer and one ID on it.
 
@@ -877,7 +887,7 @@ sold call is a QA item, through `lib/qa.ts` (`/qa/items`, `/qa/summary`,
     finds the call recording, then this sale's own cart, masked (`CartCard`
     from `LeadDetailScreen`, with a `title` and a `before` row), or "No cart was
     saved for this sale". The API sends QA nothing else from the lead, and only
-    a Super Admin gets "Show full numbers";
+    a Super Admin and View Only get "Show full numbers";
   - on the right, a panel that stays in view, with one job per person. The
     assigned agent gets "Your review": a 0 to 100 slider that starts unscored
     (a hollow thumb and "Not scored yet", so nothing closes on a default),
@@ -999,7 +1009,7 @@ take their link base, so both desks share them.
 
 ## Data upload
 
-`/admin/data-upload` (Super Admin only) brings a client's staff, and the work
+`/admin/data-upload` (Super Admin; View Only sees Past uploads) brings a client's staff, and the work
 their fronters and closers already did, into the CRM through `lib/dataImports.ts`.
 `DataUploadScreen` has three tabs; the two upload tabs stay mounted, so switching
 never loses a checked file or a sign-in list.
@@ -1158,7 +1168,7 @@ email; everyone signs in by username. The first two are one component,
 - **A plain Print Screen can't be beaten:** Windows takes the image before the
   page hears the key. Its release calls `POST /auth/me/screenshots` with the page,
   and the agent sees "Screenshot recorded".
-- **The Super Admin reads the log** on Screenshots (`/admin/screenshots`,
+- **The Super Admin, and View Only, read the log** on Screenshots (`/admin/screenshots`,
   `components/admin/ScreenshotsScreen.tsx`, `GET /auth/screenshots`): who, their
   team and role, when, and the page. A workspace page links to the call through
   "View call details", built from the call id alone, never from the reported path.

@@ -408,17 +408,16 @@ const SUPER_ADMIN_NAV: NavItem[] = [
   ...ADMIN_QA_NAV_ITEMS,
 ]
 
-/** Screens that set something up or hold sign-in material: not for someone who only reads. */
-const NOT_FOR_VIEWERS = ['/admin/dialers', '/admin/data-upload', '/admin/screenshots']
-
 /**
  * View Only: the dashboard, then everything a Super Admin reads, over every
- * team. Dialers, Data upload and Screenshots are left out; each is setup or a
- * security record rather than something to look at.
+ * team, each screen with its write controls hidden. Dialers asks for the
+ * config permission, which View Only never holds, so it is let through by name.
  */
 const VIEWER_NAV: NavItem[] = [
   TEAM_ADMIN_NAV[0],
-  ...SUPER_ADMIN_NAV.filter((item) => !NOT_FOR_VIEWERS.includes(item.href)),
+  ...SUPER_ADMIN_NAV.map((item) =>
+    item.href === '/admin/dialers' ? { ...item, permission: undefined } : item
+  ),
 ]
 
 /** QA Manager: QA, QA stats and Users, with no Teams, Campaigns or company reporting. */

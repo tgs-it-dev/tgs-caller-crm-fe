@@ -37,7 +37,14 @@ function result(item: DataImportItem): string {
   return parts.join(' · ')
 }
 
-export function PastUploadsTab({ version: outside = 0 }: { version?: number }) {
+export function PastUploadsTab({
+  version: outside = 0,
+  readOnly = false,
+}: {
+  version?: number
+  /** View Only reads the list; new passwords and Undo are a Super Admin's. */
+  readOnly?: boolean
+}) {
   const [items, setItems] = useState<DataImportItem[] | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [asking, setAsking] = useState<DataImportItem | null>(null)
@@ -96,7 +103,7 @@ export function PastUploadsTab({ version: outside = 0 }: { version?: number }) {
       .finally(() => setUndoBusy(false))
   }
 
-  const columns: DataColumn<DataImportItem>[] = [
+  const shown: DataColumn<DataImportItem>[] = [
     { id: 'when', header: 'When', render: (item) => <span className="whitespace-nowrap">{formatDateTime(item.created_at)}</span> },
     { id: 'what', header: 'What', render: (item) => KIND_LABEL[item.kind] },
     { id: 'file', header: 'File', render: (item) => <span className="break-all">{item.file_name}</span> },
@@ -145,6 +152,7 @@ export function PastUploadsTab({ version: outside = 0 }: { version?: number }) {
       ),
     },
   ]
+  const columns = readOnly ? shown.filter(({ id }) => id !== 'actions') : shown
 
   return (
     <div className="flex flex-col gap-5">
