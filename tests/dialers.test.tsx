@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { DialerDialog } from '@/components/admin/dialers/DialerDialog'
 import { DialersScreen } from '@/components/admin/dialers/DialersScreen'
 import { UserFormDialog } from '@/components/admin/UserFormDialog'
-import { ACCESS_TOKEN_KEY } from '@/lib/auth'
+import { ACCESS_TOKEN_KEY, type Role } from '@/lib/auth'
 import type { DialerItem, DialerTest, LinkedAgent, LinkFileCheck } from '@/lib/dialers'
 import type { User } from '@/lib/users'
 
@@ -16,8 +16,9 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: () => {} }),
   usePathname: () => '/admin/dialers',
 }))
+const signedIn = vi.hoisted(() => ({ roles: ['super_admin'] as Role[] }))
 vi.mock('@/components/auth/CurrentUserProvider', () => ({
-  useCurrentUser: () => ({ status: 'ready', user: { id: '8', name: 'Sam', roles: ['super_admin'] } }),
+  useCurrentUser: () => ({ status: 'ready', user: { id: '8', name: 'Sam', roles: signedIn.roles } }),
 }))
 
 const dialer = (id: string, name: string, over: Partial<DialerItem> = {}): DialerItem => ({
@@ -97,6 +98,7 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterAll(() => server.close())
 beforeEach(() => {
   sent = []
+  signedIn.roles = ['super_admin']
   window.localStorage.setItem(ACCESS_TOKEN_KEY, 'token')
 })
 afterEach(() => {
@@ -110,6 +112,32 @@ const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } })
 
 describe('the Dialers page', () => {
+  it('shows View Only every dialer, agent and unlinked ID, with nothing to change them', async () => {
+    signedIn.roles = ['viewer']
+    server.use(
+      rest.get('/admin/dialers/unlinked', (_req, res, ctx) =>
+        res(
+          ctx.json({
+            items: [
+              { dialer_id: 'east', dialer_name: 'East dialer', vicidial_user_id: '1009', calls: 4, last_active: null },
+            ],
+          })
+        )
+      )
+    )
+    render(<DialersScreen />)
+    await screen.findByText('Ann')
+    expect(screen.getByText('West dialer is not connected.')).toBeTruthy()
+    expect(screen.getByText('1009')).toBeTruthy()
+    expect(button('Download list')).toBeTruthy()
+    for (const name of ['Add dialer', /^Edit /, 'Test again', 'Upload list', 'Link', /^Ignore /]) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.queryByLabelText("Ann's dialer")).toBeNull()
+    expect(screen.queryByLabelText("Ann's dialer user ID")).toBeNull()
+    expect(screen.queryByLabelText(/^Whose is 1009/)).toBeNull()
+  })
+
   it('says what to do about a dialer it cannot reach', async () => {
     render(<DialersScreen />)
     const alert = (await screen.findByText('West dialer is not connected.')).closest('[role="alert"]')

@@ -304,8 +304,7 @@ export function QaItemScreen({ backHref }: { backHref: string }) {
   const { user } = useCurrentUser()
   const roles: Role[] = user?.roles ?? []
   const assigner = canAssign(roles)
-  const superAdmin = roles.includes('super_admin')
-  // View Only opens the lead's full record too, but never shows a card's full numbers.
+  // View Only opens the lead's full record and a card's full numbers too, but moves nothing.
   const opensLead = seesEverything(roles)
   const own = reviewsOwnOnly(roles)
 
@@ -550,13 +549,13 @@ export function QaItemScreen({ backHref }: { backHref: string }) {
           <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(380px,2fr)]">
             <div className="min-w-0 space-y-5">
               <LeadCard lead={lead} title="Lead details" />
-              {/* Showing a cart's full numbers is the Super Admin's alone, and logged. */}
+              {/* Showing a cart's full numbers is for whoever sees everything, and logged. */}
               <SaleCard
                 item={item}
                 cart={load.detail.lead.carts.find(
                   (cart) => cart.interaction_id === item.interaction_id
                 )}
-                revealable={superAdmin}
+                revealable={opensLead}
               />
             </div>
             <aside className="min-w-0 xl:sticky xl:top-5">{panel(item, load.detail.history)}</aside>

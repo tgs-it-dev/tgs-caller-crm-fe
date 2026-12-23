@@ -669,7 +669,8 @@ export function LeadDetailScreen() {
   const params = useSearchParams()
   const leadId = params.get('id') ?? ''
   const back = BACK_FROM[params.get('from') ?? ''] ?? REPORTS
-  // View Only reads the whole record: no edits, and a card's full numbers stay masked.
+  // View Only reads the whole record, full card numbers included (each look is logged),
+  // but edits nothing.
   const { user } = useCurrentUser()
   const readOnly = Boolean(user && isReadOnly(user.roles))
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
@@ -729,7 +730,7 @@ export function LeadDetailScreen() {
         <>
           <LeadRecord
             history={load.history}
-            revealable={!readOnly}
+            revealable
             onEditLead={readOnly ? undefined : () => setEditing('lead')}
             onEditPolicy={readOnly ? undefined : setEditing}
           />

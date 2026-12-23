@@ -3781,8 +3781,11 @@ function mockScreenshotItem(shot: MockScreenshot) {
   }
 }
 
-/** What View Only may still send: its own session, and lookups that save nothing. */
-const VIEWER_MAY_POST = ['/auth/', '/realtime/', '/reporting/policy-lookup']
+/**
+ * What View Only may still send: its own session, lookups that save nothing, and a
+ * card's full numbers, which only adds the audit row a Super Admin's look adds.
+ */
+const VIEWER_MAY_POST = ['/auth/', '/realtime/', '/reporting/policy-lookup', '/cart/reveal']
 
 export const handlers = [
   // View Only changes nothing: the real API answers every write with 403, so
