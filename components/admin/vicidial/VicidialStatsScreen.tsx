@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/Button'
 import { PageShell } from '@/components/ui/PageShell'
 import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
-import { isSuperAdmin } from '@/lib/auth'
+import { seesEverything } from '@/lib/auth'
 import { listDialers } from '@/lib/dialers'
 import { formatInstant } from '@/lib/format'
 import type { DateRange } from '@/lib/reporting'
@@ -109,7 +109,7 @@ export function VicidialStatsScreen() {
   const pathname = usePathname()
   const { user } = useCurrentUser()
   const roles = user?.roles ?? []
-  const superAdmin = isSuperAdmin(roles)
+  const superAdmin = seesEverything(roles)
   const canSync = can(roles, 'stats.vicidial.sync')
   const canConfigure = can(roles, 'stats.vicidial.config')
 

@@ -16,7 +16,10 @@ type LoadState =
   | { status: 'error' }
   | { status: 'ready'; uploads: PaidUpload[] }
 
-function columns(onUndo: (upload: PaidUpload) => void): DataColumn<PaidUpload>[] {
+function columns(
+  onUndo: (upload: PaidUpload) => void,
+  readOnly: boolean
+): DataColumn<PaidUpload>[] {
   return [
     {
       id: 'month',
@@ -59,7 +62,7 @@ function columns(onUndo: (upload: PaidUpload) => void): DataColumn<PaidUpload>[]
           <span className="whitespace-nowrap text-xs text-slate">
             Undone by {upload.undone_by ?? 'a former user'}, {formatDateTime(upload.undone_at)}
           </span>
-        ) : (
+        ) : readOnly ? null : (
           <MuiButton variant="outlined" size="small" onClick={() => onUndo(upload)}>
             Undo<span className="sr-only"> the {formatMonth(upload.month)} upload</span>
           </MuiButton>
@@ -75,7 +78,10 @@ function columns(onUndo: (upload: PaidUpload) => void): DataColumn<PaidUpload>[]
 export function PaidUploadsSection({
   reloadKey,
   onUndone,
+  readOnly = false,
 }: {
+  /** View Only reads the list; undoing an upload is a Super Admin's. */
+  readOnly?: boolean
   reloadKey: number
   /** An upload was undone, so any lookup on screen is out of date. */
   onUndone: (upload: PaidUpload) => void
@@ -125,7 +131,7 @@ export function PaidUploadsSection({
         title="Paid uploads"
         ariaLabel="Every list of policies marked Paid, newest first"
         rows={load.status === 'ready' ? load.uploads : []}
-        columns={columns(setUndoing)}
+        columns={columns(setUndoing, readOnly)}
         getRowId={(upload) => upload.id}
         emptyMessage={
           load.status === 'loading' ? 'Loading Paid uploads…' : 'Nothing has been marked Paid yet.'

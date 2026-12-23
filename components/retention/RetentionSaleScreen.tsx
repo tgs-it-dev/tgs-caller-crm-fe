@@ -12,7 +12,8 @@ import { Button } from '@/components/ui/Button'
 import { PageShell } from '@/components/ui/PageShell'
 import { Select } from '@/components/ui/Select'
 import { Textarea } from '@/components/ui/Textarea'
-import { AuthError } from '@/lib/auth'
+import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
+import { AuthError, isReadOnly } from '@/lib/auth'
 import { formatDateTime, formatPhone } from '@/lib/format'
 import { waitForMocking } from '@/lib/mockReady'
 import { QA_STATUS_LABEL, QA_STATUS_TONE } from '@/lib/qa'
@@ -99,6 +100,9 @@ function StatusHistory({ events }: { events: RetentionStatusEvent[] }) {
  */
 export function RetentionSaleScreen({ base }: { base: string }) {
   const id = useSearchParams().get('id') ?? ''
+  const { user } = useCurrentUser()
+  // View Only reads the sale and its history; setting a status is for the desk.
+  const readOnly = Boolean(user && isReadOnly(user.roles))
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
   const [tick, setTick] = useState(0)
   const [status, setStatus] = useState<PolicyStatus | ''>('')
@@ -219,6 +223,7 @@ export function RetentionSaleScreen({ base }: { base: string }) {
               {sale.qa.history.length > 0 && <ReviewHistory events={sale.qa.history} startOpen />}
             </div>
 
+            {!readOnly && (
             <aside className="min-w-0 xl:sticky xl:top-5">
               <Panel title="Policy status">
                 {saved && (
@@ -264,6 +269,7 @@ export function RetentionSaleScreen({ base }: { base: string }) {
                 </Button>
               </Panel>
             </aside>
+            )}
           </div>
         </div>
       )}

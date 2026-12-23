@@ -14,6 +14,7 @@ describe('the permission map', () => {
       retention: [],
       closer: [],
       fronter: [],
+      viewer: ['stats.vicidial.view'],
     }
     for (const [role, held] of Object.entries(expected) as [Role, Permission[]][]) {
       expect(ALL.filter((permission) => can([role], permission)), role).toEqual(held)
