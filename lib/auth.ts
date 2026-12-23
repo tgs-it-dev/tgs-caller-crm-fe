@@ -5,12 +5,8 @@ import { clientContextHeaders, SIGN_IN_WAIT_MS } from '@/lib/clientContext'
 import type { TimeZoneName } from '@/lib/format'
 import { deleteSession, saveSession, type SavedSession } from '@/lib/sessionStore'
 
-/**
- * Role literals from the frozen OpenAPI `UserResponse.roles` enum, plus
- * `viewer` (View Only): it joins the generated union once the backend ships the
- * role and `npm run gen:api-client` is re-run, and then this can go.
- */
-export type Role = components['schemas']['UserResponse']['roles'][number] | 'viewer'
+/** Role literals from the frozen OpenAPI `UserResponse.roles` enum. */
+export type Role = components['schemas']['UserResponse']['roles'][number]
 
 export type LoginRequest = components['schemas']['LoginRequest']
 export type TokenResponse = components['schemas']['TokenResponse']
