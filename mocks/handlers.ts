@@ -222,6 +222,8 @@ const MOCK_USERS: MockUser[] = [
   // Added with a password someone else chose, so signing in asks for a new one first.
   { id: '13', username: 'new.fronter', email: null, password: 'password1', name: 'Nia New', roles: ['fronter'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_EAST, must_change_password: true },
   // A closer who also works Retention: on East as a closer, every team on Retention.
+  // View Only: reads everything a Super Admin reads, across every team, and writes nothing.
+  { id: '15', username: 'view.only', email: null, password: 'password1', name: 'Vic Viewer', roles: ['viewer'], active: true, created_at: SEEDED_AT, team_id: null },
   { id: '14', username: 'closer.retention', email: null, password: 'password1', name: 'Rae Keeper', roles: ['closer', 'retention'], active: true, created_at: SEEDED_AT, team_id: MOCK_TEAM_EAST, vicidial_user_id: '1004' },
 ]
 
@@ -233,6 +235,7 @@ const KNOWN_ROLES: Role[] = [
   'qa_agent',
   'retention',
   'super_admin',
+  'viewer',
 ]
 
 /** Dialer agents a Team Admin may manage (besides self). */
@@ -242,7 +245,7 @@ const TEAM_ADMIN_MANAGES: readonly Role[] = [...AGENT_ROLES, 'retention']
 /** QA staff a QA Manager may manage, on no team (besides self). */
 const QA_STAFF_ROLES: readonly Role[] = ['qa_agent']
 /** Company-wide roles besides Super Admin: no team, and fixed when the account is made. */
-const NO_TEAM_ROLES: readonly Role[] = ['qa_manager', 'qa_agent']
+const NO_TEAM_ROLES: readonly Role[] = ['qa_manager', 'qa_agent', 'viewer']
 const NO_TEAM_MESSAGE = 'QA accounts, and Retention on its own, cover every team, so have no team'
 /** The roles that work one team's leads, so whoever holds one is on that team. */
 const TEAM_ROLES: readonly Role[] = ['fronter', 'closer', 'administrator']
@@ -426,6 +429,10 @@ function endMockSessions(user: MockUser) {
 }
 
 const MOCK_TOKENS = new Map<string, MockUser>()
+// View Only tokens, with the account as it really is. Every handler reads a
+// viewer as a Super Admin (so each read screen works), so `MOCK_TOKENS` holds that
+// stand-in and `/auth/me` answers with the real roles from here.
+const VIEWER_TOKENS = new Map<string, MockUser>()
 // Rotated like the real API's: each refresh token works once.
 const MOCK_REFRESH_TOKENS = new Map<string, MockUser>()
 
@@ -444,7 +451,12 @@ function issueMockTokens(user: MockUser) {
   const serial = ++issued
   const accessToken = `mock-token-${user.id}-${serial}`
   const refreshToken = `mock-refresh-${user.id}-${serial}`
-  MOCK_TOKENS.set(accessToken, user)
+  if (user.roles.includes('viewer')) {
+    VIEWER_TOKENS.set(accessToken, user)
+    MOCK_TOKENS.set(accessToken, { ...user, roles: ['super_admin'] })
+  } else {
+    MOCK_TOKENS.set(accessToken, user)
+  }
   MOCK_REFRESH_TOKENS.set(refreshToken, user)
   return {
     access_token: accessToken,
@@ -3769,7 +3781,24 @@ function mockScreenshotItem(shot: MockScreenshot) {
   }
 }
 
+/** What View Only may still send: its own session, and lookups that save nothing. */
+const VIEWER_MAY_POST = ['/auth/', '/realtime/', '/reporting/policy-lookup']
+
 export const handlers = [
+  // View Only changes nothing: the real API answers every write with 403, so
+  // this does too, before any other handler sees it.
+  rest.all('*', (req, res, ctx) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return undefined
+    const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
+    if (!VIEWER_TOKENS.has(token)) return undefined
+    const path = req.url.pathname
+    if (VIEWER_MAY_POST.some((allowed) => path.includes(allowed))) return undefined
+    return res(
+      ctx.status(403),
+      ctx.json(authErrorBody('View Only accounts cannot change anything', 'auth.forbidden'))
+    )
+  }),
+
   rest.get('http://localhost:4000/health', (req, res, ctx) => {
     return res(ctx.status(200), ctx.json({ status: 'ok' }))
   }),
@@ -3830,7 +3859,7 @@ export const handlers = [
   rest.get('/auth/me', (req, res, ctx) => {
     const authHeader = req.headers.get('authorization') || ''
     const token = authHeader.replace(/^Bearer\s+/i, '')
-    const user = MOCK_TOKENS.get(token)
+    const user = VIEWER_TOKENS.get(token) ?? MOCK_TOKENS.get(token)
 
     // Deactivation takes hold on the next request, as it does against the real
     // API: the account is read again rather than trusted from the token.

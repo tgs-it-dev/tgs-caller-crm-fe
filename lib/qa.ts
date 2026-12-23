@@ -60,7 +60,7 @@ export function movesFor(roles: readonly Role[], item: QaItem, userId: string | 
 
 /** A QA Agent with no wider role sees only the open sales assigned to them. */
 export function reviewsOwnOnly(roles: readonly Role[]): boolean {
-  return !roles.some((role) => role === 'super_admin' || role === 'qa_manager')
+  return !roles.some((role) => role === 'super_admin' || role === 'qa_manager' || role === 'viewer')
 }
 
 export function canAssign(roles: readonly Role[]): boolean {

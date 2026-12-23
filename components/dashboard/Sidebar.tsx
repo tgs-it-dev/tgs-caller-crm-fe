@@ -246,6 +246,7 @@ const BASE_PATH: Record<Role, string> = {
   qa_agent: '/qa',
   retention: '/retention',
   super_admin: '/admin',
+  viewer: '/admin',
 }
 
 /** One icon per desk, for the menu's rows. */
@@ -257,6 +258,7 @@ const DESK_ICON: Record<Role, ComponentType> = {
   qa_agent: QaDeskIcon,
   retention: RetentionDeskIcon,
   super_admin: AdminDeskIcon,
+  viewer: AdminDeskIcon,
 }
 
 /**
@@ -406,6 +408,19 @@ const SUPER_ADMIN_NAV: NavItem[] = [
   ...ADMIN_QA_NAV_ITEMS,
 ]
 
+/** Screens that set something up or hold sign-in material: not for someone who only reads. */
+const NOT_FOR_VIEWERS = ['/admin/dialers', '/admin/data-upload', '/admin/screenshots']
+
+/**
+ * View Only: the dashboard, then everything a Super Admin reads, over every
+ * team. Dialers, Data upload and Screenshots are left out; each is setup or a
+ * security record rather than something to look at.
+ */
+const VIEWER_NAV: NavItem[] = [
+  TEAM_ADMIN_NAV[0],
+  ...SUPER_ADMIN_NAV.filter((item) => !NOT_FOR_VIEWERS.includes(item.href)),
+]
+
 /** QA Manager: QA, QA stats and Users, with no Teams, Campaigns or company reporting. */
 const QA_MANAGER_NAV: NavItem[] = [
   ...ADMIN_QA_NAV_ITEMS,
@@ -419,6 +434,7 @@ const QA_MANAGER_NAV: NavItem[] = [
 
 function adminNavFor(role: Role): NavItem[] {
   if (role === 'super_admin') return SUPER_ADMIN_NAV
+  if (role === 'viewer') return VIEWER_NAV
   if (role === 'qa_manager') return QA_MANAGER_NAV
   return TEAM_ADMIN_NAV
 }
@@ -599,7 +615,10 @@ function SidebarInner() {
   // Team Admin / Super Admin / QA Manager share /admin with different modules;
   // QA Agents work from /qa, and Retention from /retention.
   const deskItems =
-    role === 'administrator' || role === 'super_admin' || role === 'qa_manager'
+    role === 'administrator' ||
+    role === 'super_admin' ||
+    role === 'qa_manager' ||
+    role === 'viewer'
       ? adminNavFor(role)
       : role === 'qa_agent'
         ? qaDeskNav()

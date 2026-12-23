@@ -9,7 +9,7 @@ import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
 import { Alert } from '@/components/ui/Alert'
 import { Badge } from '@/components/ui/Badge'
 import { DataTable, type DataColumn } from '@/components/ui/DataTable'
-import { AuthError, isSuperAdmin } from '@/lib/auth'
+import { AuthError, seesEverything } from '@/lib/auth'
 import { formatDateTimeIn, formatPhone, formatZone } from '@/lib/format'
 import { waitForMocking } from '@/lib/mockReady'
 import {
@@ -135,7 +135,7 @@ export function FunnelLeads({
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
   const [summaryOf, setSummaryOf] = useState<FunnelLead | null>(null)
   const { user } = useCurrentUser()
-  const canOpen = Boolean(user && isSuperAdmin(user.roles))
+  const canOpen = Boolean(user && seesEverything(user.roles))
 
   useEffect(() => {
     let cancelled = false

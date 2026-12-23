@@ -63,9 +63,9 @@ const sameRoles = (a: Role[], b: Role[]) =>
   a.length === b.length && a.every((role) => b.includes(role))
 
 /** These cover every team, so an account holding one has no team and no other role. */
-const COMPANY_WIDE: readonly Role[] = ['super_admin', 'qa_manager', 'qa_agent']
+const COMPANY_WIDE: readonly Role[] = ['super_admin', 'qa_manager', 'qa_agent', 'viewer']
 /** Whether an account has a team turns on these, so they are set only when it is made. */
-const FIXED_AT_CREATION: readonly Role[] = ['qa_manager', 'qa_agent']
+const FIXED_AT_CREATION: readonly Role[] = ['qa_manager', 'qa_agent', 'viewer']
 /** The roles that work one team's leads, so whoever holds one is on that team. */
 const TEAM_ROLES: readonly Role[] = ['fronter', 'closer', 'administrator']
 

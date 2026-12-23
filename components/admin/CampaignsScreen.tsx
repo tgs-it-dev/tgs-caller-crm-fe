@@ -8,7 +8,8 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { DataTable, type DataColumn } from '@/components/ui/DataTable'
 import { PageShell } from '@/components/ui/PageShell'
-import { AuthError } from '@/lib/auth'
+import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
+import { AuthError, isReadOnly } from '@/lib/auth'
 import { listCampaigns, type Campaign } from '@/lib/campaigns'
 import { formatDateTime } from '@/lib/format'
 import { waitForMocking } from '@/lib/mockReady'
@@ -34,6 +35,9 @@ function messageFor(err: unknown): string {
 }
 
 export function CampaignsScreen() {
+  const { user } = useCurrentUser()
+  // View Only reads the list; adding and editing are for a Super Admin.
+  const readOnly = Boolean(user && isReadOnly(user.roles))
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
   const [editing, setEditing] = useState<Editing>(null)
   const [reloads, setReloads] = useState(0)
@@ -100,23 +104,27 @@ export function CampaignsScreen() {
         <span className="whitespace-nowrap">{formatDateTime(campaign.created_at)}</span>
       ),
     },
-    {
-      id: 'actions',
-      header: 'Actions',
-      align: 'right',
-      render: (campaign) => (
-        <button
-          type="button"
-          onClick={() => setEditing({ campaign })}
-          className="font-medium text-navy underline hover:text-black"
-        >
-          Edit<span className="sr-only"> {campaign.name}</span>
-        </button>
-      ),
-    },
+    ...(readOnly
+      ? []
+      : [
+      {
+        id: 'actions',
+        header: 'Actions',
+        align: 'right',
+        render: (campaign: Campaign) => (
+          <button
+            type="button"
+            onClick={() => setEditing({ campaign })}
+            className="font-medium text-navy underline hover:text-black"
+          >
+            Edit<span className="sr-only"> {campaign.name}</span>
+          </button>
+        ),
+      } satisfies DataColumn<Campaign>,
+        ]),
   ]
 
-  const tableActions = (
+  const tableActions = readOnly ? undefined : (
     <div className="w-[160px]">
       <Button size="small" onClick={() => setEditing({ campaign: null })}>
         <span className="flex items-center justify-center gap-2">

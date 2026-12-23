@@ -23,7 +23,7 @@ import {
   type AgentStatsReport,
   type PeriodChoice,
 } from '@/lib/agentStats'
-import { AuthError, isSuperAdmin } from '@/lib/auth'
+import { AuthError, isReadOnly, seesEverything } from '@/lib/auth'
 import { displayTimeZone, formatPercent } from '@/lib/format'
 import type { StatsStage } from '@/lib/fronterStats'
 import { waitForMocking } from '@/lib/mockReady'
@@ -77,7 +77,7 @@ function columnsFor(
   stage: StatsStage,
   monthly: boolean,
   onView: (row: AgentStats) => void,
-  onTargets: (row: AgentStats) => void
+  onTargets: ((row: AgentStats) => void) | null
 ): DataColumn<AgentStats>[] {
   const number = (id: string, header: string, value: (row: AgentStats) => number | string) => ({
     id,
@@ -130,9 +130,11 @@ function columnsFor(
           <MuiButton variant="outlined" size="small" onClick={() => onView(row)}>
             View<span className="sr-only"> {row.name}</span>
           </MuiButton>
-          <MuiButton variant="outlined" size="small" onClick={() => onTargets(row)}>
-            Targets<span className="sr-only"> for {row.name}</span>
-          </MuiButton>
+          {onTargets && (
+            <MuiButton variant="outlined" size="small" onClick={() => onTargets(row)}>
+              Targets<span className="sr-only"> for {row.name}</span>
+            </MuiButton>
+          )}
         </span>
       ),
     },
@@ -150,7 +152,9 @@ export function AgentStatsScreen() {
   const router = useRouter()
   const pathname = usePathname()
   const { user } = useCurrentUser()
-  const superAdmin = Boolean(user && isSuperAdmin(user.roles))
+  // Every team, amounts and Open belong to whoever sees everything; View Only sets no targets.
+  const superAdmin = Boolean(user && seesEverything(user.roles))
+  const readOnly = Boolean(user && isReadOnly(user.roles))
 
   const stage: StatsStage = params.get('stage') === 'fronter' ? 'fronter' : 'closer'
   const teamId = superAdmin ? (params.get('team') ?? '') : ''
@@ -313,9 +317,11 @@ export function AgentStatsScreen() {
                   {picked.team_name ?? 'No team'} · {stage === 'fronter' ? 'Fronter' : 'Closer'}
                 </p>
               </div>
-              <MuiButton variant="outlined" size="small" onClick={() => setTargetsOf(picked)}>
-                Set targets
-              </MuiButton>
+              {!readOnly && (
+                <MuiButton variant="outlined" size="small" onClick={() => setTargetsOf(picked)}>
+                  Set targets
+                </MuiButton>
+              )}
             </div>
             <div aria-busy={!report} className={report ? undefined : 'opacity-60'}>
               <AgentFigureTiles row={picked} period={onScreen.period} />
@@ -351,7 +357,7 @@ export function AgentStatsScreen() {
               stage,
               report.period === 'month',
               (row) => update({ agent: row.user_id }),
-              setTargetsOf
+              readOnly ? null : setTargetsOf
             )}
             getRowId={(row) => row.user_id}
             emptyMessage={`No ${stage === 'fronter' ? 'fronters' : 'closers'} to show.`}

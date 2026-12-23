@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/Button'
 import { PageShell } from '@/components/ui/PageShell'
 import { Select } from '@/components/ui/Select'
 import { Textarea } from '@/components/ui/Textarea'
-import { AuthError, type Role } from '@/lib/auth'
+import { AuthError, seesEverything, type Role } from '@/lib/auth'
 import { formatDateTime, formatPhone } from '@/lib/format'
 import { waitForMocking } from '@/lib/mockReady'
 import {
@@ -305,6 +305,8 @@ export function QaItemScreen({ backHref }: { backHref: string }) {
   const roles: Role[] = user?.roles ?? []
   const assigner = canAssign(roles)
   const superAdmin = roles.includes('super_admin')
+  // View Only opens the lead's full record too, but never shows a card's full numbers.
+  const opensLead = seesEverything(roles)
   const own = reviewsOwnOnly(roles)
 
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
@@ -529,7 +531,7 @@ export function QaItemScreen({ backHref }: { backHref: string }) {
               </p>
             </div>
             <div className="flex items-center gap-4">
-              {superAdmin && (
+              {opensLead && (
                 <Link
                   href={`/admin/reports/lead/?id=${encodeURIComponent(item.lead_id)}`}
                   className="text-sm font-medium text-navy hover:underline"

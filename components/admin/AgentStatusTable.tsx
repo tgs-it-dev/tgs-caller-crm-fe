@@ -34,6 +34,7 @@ const ROLE_LABEL: Record<Role, string> = {
   qa_agent: 'QA Agent',
   retention: 'Retention',
   super_admin: 'Super Admin',
+  viewer: 'View Only',
 }
 
 export function AgentStatusTable({ agents }: { agents: AgentLiveStatus[] }) {

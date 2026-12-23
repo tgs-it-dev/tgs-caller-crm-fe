@@ -21,6 +21,7 @@ const ROLE_LABELS: Record<Role, string> = {
   retention: 'Retention',
   closer: 'Closer',
   fronter: 'Fronter',
+  viewer: 'View Only',
 }
 
 /** Full catalogue order — Super Admin may offer every entry. */

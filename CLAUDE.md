@@ -121,6 +121,34 @@ Frontend pieces:
 - `/login` redirects an already-authenticated user straight to their landing
   route instead of re-showing the form.
 
+## View Only
+
+`viewer` ("View Only") reads everything a Super Admin reads, across every team, and
+changes nothing. It is for people who need to look, not work. It lands on `/admin`
+(the dashboard) and uses the admin segment.
+
+- **The backend has to know the role.** `Role` in `lib/auth.ts` adds `'viewer'` to
+  the generated union until the backend ships it and `npm run gen:api-client` is run;
+  then drop the `| 'viewer'`. Until then the API answers a viewer's calls with 403.
+  The API must refuse every write for it (the FE only hides controls) and send it the
+  Super Admin's reads. Never give it `POST /interactions/{id}/cart/reveal`: View Only
+  sees cards masked.
+- **Gates:** `roleSatisfies` lets `viewer` through any `administrator` or `super_admin`
+  gate that is not `exact`. Pages with an `exact` list name it (QA oversight, admin
+  Retention). Not for it: Data upload, Screenshots, Dialers, Leads, Upload (Retention).
+- **Nav:** `VIEWER_NAV` is the dashboard plus the Super Admin's list minus
+  `NOT_FOR_VIEWERS`.
+- **Two helpers:** `seesEverything(roles)` (Super Admin or viewer) decides what is
+  *shown* (every team, amounts, Open lead); `isReadOnly(roles)` decides what is
+  *hidden* (Add and Edit on Users, Teams, Campaigns; targets; lead edits; Retention
+  status; Paid uploads' Undo). Mark as Paid, card decisions and QA moves already keyed
+  on `super_admin` or the QA roles, so a viewer never has them.
+- **Made by a Super Admin** on Users: "View Only" is one more role checkbox, company
+  wide like QA, so it has no team and stands alone.
+- **Copy guard and screenshot blur still apply:** only a Super Admin is exempt.
+- **Mocks:** `view.only` / `password1`. `VIEWER_TOKENS` in `mocks/handlers.ts` makes
+  every handler read it as a Super Admin and answers any other write with 403.
+
 ## Desks and the sidebar
 
 - Each role has a segment — `/fronter`, `/closer`, `/admin` — whose
