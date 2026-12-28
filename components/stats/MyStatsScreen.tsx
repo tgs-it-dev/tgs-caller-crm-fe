@@ -35,7 +35,8 @@ const UNAVAILABLE = 'Unable to load your stats right now.'
 
 /**
  * My Stats for a fronter or a closer: their figures for a day, a week or a
- * month, today's outcomes on the current day, and a closer's policies.
+ * month, today's outcomes on the current day, and a closer's policies, with a
+ * search over all of their sales.
  */
 export function MyStatsScreen() {
   const pathname = usePathname()
@@ -110,7 +111,9 @@ export function MyStatsScreen() {
         {load.status === 'error' && <Alert>{load.message}</Alert>}
         {report && row && <AgentFigureTiles row={row} period={report.period} />}
 
-        {stage === 'closer' && <AgentSalesTable userId={null} stage="closer" choice={choice} />}
+        {stage === 'closer' && (
+          <AgentSalesTable userId={null} stage="closer" choice={choice} searchable />
+        )}
         {onToday && todayRows && <TodaysDispositionTable rows={todayRows} />}
       </div>
     </PageShell>
