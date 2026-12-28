@@ -594,6 +594,11 @@ in `components/stats/`.
   Cancelled policies with policy number, status, paid month, QA score and QA
   notes, and no amounts. Today's outcomes (`GET /me/stats/today`) show under them
   on the current day only.
+- **A closer can search every sale they made** (`AgentSalesTable searchable`, `GET /me/sales`)
+  from the box at the top right of their Policies: name, phone, policy number, VIN, plate
+  or vehicle, whatever the period. Typing swaps the period's policies for the matches,
+  with a status filter, and clearing the box brings the list back as it was. The table
+  never remounts, so the box keeps its focus. Read only, no amounts.
 - **Agent stats** (`/admin/agent-stats`, `components/admin/AgentStatsScreen.tsx`)
   is for Team Admins and Super Admins (`RequireRole role="administrator"`).
   Filters: Team (Super Admin only), Agent, Fronters or Closers, and the period,

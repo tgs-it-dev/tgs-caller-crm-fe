@@ -507,7 +507,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every Print Screen press in a range of days (Super Admin only)
+         * Every Print Screen press in a range of days (Super Admin or viewer)
          * @description Newest first, with who pressed it, their team now and the page they were on.
          *     Both dates are inclusive days. Only the press is known: the image never reaches
          *     the CRM.
@@ -1030,6 +1030,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/health/worker": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Worker Health
+         * @description Worker liveness. Checks whether the worker wrote a heartbeat within the last 2 minutes.
+         */
+        get: operations["worker_health_health_worker_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/integrations/ghl/_stub": {
         parameters: {
             query?: never;
@@ -1196,8 +1216,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Show a cart's full account and routing numbers (Super Admin only)
-         * @description Decrypt the call's cart for the Super Admin asking, and record that they saw it.
+         * Show a cart's full account and routing numbers (Super Admin or viewer)
+         * @description Decrypt the call's cart for the Super Admin or viewer asking, and record that they saw it.
          *
          *     A POST because each reveal writes an audit row; the numbers never go into
          *     that row, and the reply is never cached. Null before anything is saved.
@@ -1547,6 +1567,28 @@ export interface paths {
          *     No card details, amounts or timeline: those stay on the full lead view.
          */
         get: operations["get_lead_summary_leads__lead_id__summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the closer's own sales across all time
+         * @description Newest first. Includes the closer's accepted transfers (even from another team)
+         *     and Own Sales, excluding calls later re-dispositioned away from a sale. Never
+         *     returns payment numbers or amounts.
+         */
+        get: operations["search_my_sales_me_sales_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3513,6 +3555,64 @@ export interface components {
             transfers_in: number;
             /** Transfers In Estimated */
             transfers_in_estimated: boolean;
+        };
+        /**
+         * CloserSaleSearchItem
+         * @description One of the closer's own sales, with customer, vehicle, policy, and QA summary.
+         */
+        CloserSaleSearchItem: {
+            /**
+             * Interaction Id
+             * Format: uuid
+             */
+            interaction_id: string;
+            /**
+             * Lead Id
+             * Format: uuid
+             */
+            lead_id: string;
+            /** Lead Name */
+            lead_name: string;
+            /** Lead Phone */
+            lead_phone: string;
+            /** License Plate */
+            license_plate: string | null;
+            /** Paid Month */
+            paid_month: string | null;
+            /** Policy Number */
+            policy_number: string | null;
+            /** Policy Status */
+            policy_status: ("cancelled" | "retained" | "pending") | null;
+            /** Qa Note */
+            qa_note: string | null;
+            /** Qa Score */
+            qa_score: number | null;
+            /**
+             * Sold At
+             * Format: date-time
+             */
+            sold_at: string;
+            /** Team Name */
+            team_name: string;
+            /** Vehicle Make */
+            vehicle_make: string | null;
+            /** Vehicle Model */
+            vehicle_model: string | null;
+            /** Vehicle Year */
+            vehicle_year: number | null;
+            /** Vin */
+            vin: string | null;
+        };
+        /** CloserSaleSearchResponse */
+        CloserSaleSearchResponse: {
+            /** Items */
+            items: components["schemas"]["CloserSaleSearchItem"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
         };
         /** ClosersResponse */
         ClosersResponse: {
@@ -6967,6 +7067,14 @@ export interface components {
              */
             status: "new" | "existing";
         };
+        /** WorkerHealthResponse */
+        WorkerHealthResponse: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "up" | "down";
+        };
         /** ZoneFunnelCounts */
         ZoneFunnelCounts: {
             funnel: components["schemas"]["FunnelCounts"];
@@ -9398,6 +9506,35 @@ export interface operations {
             };
         };
     };
+    worker_health_health_worker_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerHealthResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerHealthResponse"];
+                };
+            };
+        };
+    };
     stub_integrations_ghl__stub_get: {
         parameters: {
             query?: never;
@@ -10460,6 +10597,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeadSummaryResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    search_my_sales_me_sales_get: {
+        parameters: {
+            query?: {
+                /** @description Search policy number, customer phone or name, VIN, license plate, or vehicle details. */
+                q?: string | null;
+                policy_status?: ("cancelled" | "retained" | "pending") | null;
+                /** @description Inclusive start business day in the caller's time zone. */
+                start?: string | null;
+                /** @description Inclusive end business day in the caller's time zone. */
+                end?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloserSaleSearchResponse"];
                 };
             };
             /** @description Client Error */

@@ -47,6 +47,7 @@ import type {
   AgentSaleKind,
   AgentStats,
   AgentTargets,
+  CloserSaleSearchItem,
 } from '../lib/agentStats'
 import { BUSINESS_TIMEZONE, TIME_ZONES, type TimeZoneName } from '../lib/format'
 import type {
@@ -921,6 +922,59 @@ function mockAgentWindow(
     }
   }
   return { window: { period, ...mockPeriodWindow(period, day), timezone } }
+}
+
+const MOCK_SEARCH_VEHICLES = [
+  [2019, 'Toyota', 'Camry'],
+  [2021, 'Honda', 'Civic'],
+  [2017, 'Ford', 'F-150'],
+  [2020, 'Chevrolet', 'Malibu'],
+  [2022, 'Hyundai', 'Elantra'],
+] as const
+const MOCK_SEARCH_STATUSES = ['retained', 'pending', 'retained', 'cancelled', null] as const
+
+/** Forty sales a mock closer made over the last two hundred days, newest first. */
+function mockCloserSaleHistory(userId: string): CloserSaleSearchItem[] {
+  const seed = mockAgentSeed(userId)
+  return Array.from({ length: 40 }, (_, n) => {
+    const nth = seed + n
+    const [year, make, model] = MOCK_SEARCH_VEHICLES[n % MOCK_SEARCH_VEHICLES.length]
+    const soldAt = Date.now() - (n * 5 + 1) * 86_400_000
+    const paid = n % 3 === 0 ? new Date(soldAt + 30 * 86_400_000) : null
+    return {
+      interaction_id: `mock-search-sale-${userId}-${n}`,
+      lead_id: `mock-search-lead-${userId}-${n}`,
+      sold_at: new Date(soldAt).toISOString(),
+      lead_name: mockLeadName(nth),
+      lead_phone: mockLeadPhone(nth),
+      vehicle_year: year,
+      vehicle_make: make,
+      vehicle_model: model,
+      vin: n % 6 === 5 ? null : `1HGCM82633A${String(100_000 + nth).slice(-6)}`,
+      license_plate: n % 7 === 6 ? null : `ABC${String(1000 + nth).slice(-4)}`,
+      policy_number: n % 8 === 7 ? null : `POL-${String(20_000 + nth).slice(-5)}`,
+      policy_status: MOCK_SEARCH_STATUSES[n % MOCK_SEARCH_STATUSES.length],
+      paid_month: paid && paid.getTime() < Date.now() ? `${paid.toISOString().slice(0, 7)}-01` : null,
+      team_name: 'East',
+      qa_score: n % 3 === 2 ? null : 60 + (nth % 40),
+      qa_note: n % 4 === 0 ? 'Clean call, every disclosure read.' : null,
+    }
+  })
+}
+
+/** The API's search: any part of the name, VIN, plate, policy or vehicle, and the phone by its digits. */
+function mockSaleMatches(sale: CloserSaleSearchItem, q: string): boolean {
+  const needle = q.toLowerCase()
+  const text = [
+    sale.lead_name,
+    sale.vin,
+    sale.license_plate,
+    sale.policy_number,
+    `${sale.vehicle_year ?? ''} ${sale.vehicle_make ?? ''} ${sale.vehicle_model ?? ''}`,
+  ]
+  if (text.some((field) => field?.toLowerCase().includes(needle))) return true
+  const digits = q.replace(/\D/g, '')
+  return Boolean(digits) && !/[a-z]/i.test(q) && sale.lead_phone.includes(digits)
 }
 
 function mockAgentSeed(text: string): number {
@@ -5240,6 +5294,37 @@ export const handlers = [
     const { period, start, end, timezone } = asked.window
     const agents = [mockAgentRow(user, askedStage ?? held[0], asked.window)]
     return res(ctx.status(200), ctx.json({ period, start, end, timezone, agents }))
+  }),
+
+  rest.get('/me/sales', (req, res, ctx) => {
+    const user = mockActor(req.headers.get('authorization'))
+    if (!user || !user.active) {
+      return res(
+        ctx.status(401),
+        ctx.json(authErrorBody('Could not validate credentials', 'auth.not_authenticated'))
+      )
+    }
+    if (!user.roles.includes('closer')) {
+      return res(
+        ctx.status(403),
+        ctx.json(authErrorBody('Insufficient role for this operation', 'auth.forbidden'))
+      )
+    }
+    const params = req.url.searchParams
+    const q = (params.get('q') ?? '').trim()
+    const status = params.get('policy_status')
+    const page = { limit: Number(params.get('limit') ?? 20), offset: Number(params.get('offset') ?? 0) }
+    const matched = mockCloserSaleHistory(user.id).filter(
+      (sale) => (!q || mockSaleMatches(sale, q)) && (!status || sale.policy_status === status)
+    )
+    return res(
+      ctx.status(200),
+      ctx.json({
+        items: matched.slice(page.offset, page.offset + page.limit),
+        total: matched.length,
+        ...page,
+      })
+    )
   }),
 
   rest.get('/me/stats/sales', (req, res, ctx) => {
