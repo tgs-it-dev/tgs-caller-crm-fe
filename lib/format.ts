@@ -44,6 +44,12 @@ export function formatPhone(phone: string) {
   return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`
 }
 
+/** Miles with thousands commas: 45000 or "45000" reads "45,000". */
+export function formatMileage(miles: number | string) {
+  const n = Number(miles)
+  return Number.isFinite(n) ? n.toLocaleString('en-US') : String(miles)
+}
+
 /** Date + time in the user's zone, 12-hour: "Sep 23, 2026, 2:14 PM". */
 export function formatDateTime(iso: string) {
   return formatDateTimeIn(iso, displayZone)

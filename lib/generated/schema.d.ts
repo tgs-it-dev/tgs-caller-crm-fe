@@ -3413,6 +3413,8 @@ export interface components {
             interaction_id: string;
             /** Monthly Payment */
             monthly_payment: string;
+            /** Plan Months */
+            plan_months?: number | null;
             /** Policy Number */
             policy_number: string | null;
             /** Routing Last4 */
@@ -3454,6 +3456,8 @@ export interface components {
             expiry?: string | null;
             /** Monthly Payment */
             monthly_payment: number | string;
+            /** Plan Months */
+            plan_months?: number | null;
             /** Policy Number */
             policy_number?: string | null;
             /**
@@ -4789,6 +4793,12 @@ export interface components {
          *     ``team_id`` come from the authenticated user (``user_teams``) — not the body.
          */
         LeadCreateRequest: {
+            /** Address */
+            address?: string | null;
+            /** Company */
+            company?: string | null;
+            /** Email */
+            email?: string | null;
             /** First Name */
             first_name: string;
             /** Last Name */
@@ -4798,6 +4808,8 @@ export interface components {
              * @description License plate. Required when vin is omitted.
              */
             license_plate?: string | null;
+            /** Mileage */
+            mileage?: number | null;
             /**
              * Phone No
              * @description Phone as entered; stored as E.164 in ``phone_no``.
@@ -4824,6 +4836,8 @@ export interface components {
             down_payment: string;
             /** Monthly Payment */
             monthly_payment: string;
+            /** Plan Months */
+            plan_months?: number | null;
             /** Policy Number */
             policy_number: string | null;
             /** Total Payment */
@@ -4849,6 +4863,8 @@ export interface components {
             monthly_payment: string;
             /** Paid Month */
             paid_month: string | null;
+            /** Plan Months */
+            plan_months?: number | null;
             /** Policy Number */
             policy_number: string | null;
             /** Policy Status */
@@ -4938,11 +4954,17 @@ export interface components {
         LeadHistoryLead: {
             /** Added By Name */
             added_by_name: string | null;
+            /** Address */
+            address?: string | null;
+            /** Company */
+            company?: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Email */
+            email?: string | null;
             /**
              * Id
              * Format: uuid
@@ -4952,6 +4974,8 @@ export interface components {
             lead_name: string;
             /** License Plate */
             license_plate: string | null;
+            /** Mileage */
+            mileage?: number | null;
             /** Phone No */
             phone_no: string;
             /**
@@ -5043,11 +5067,17 @@ export interface components {
         };
         /** LeadResponse */
         LeadResponse: {
+            /** Address */
+            address?: string | null;
+            /** Company */
+            company?: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Email */
+            email?: string | null;
             /** First Name */
             first_name?: string | null;
             /**
@@ -5069,6 +5099,8 @@ export interface components {
             last_name?: string | null;
             /** License Plate */
             license_plate?: string | null;
+            /** Mileage */
+            mileage?: number | null;
             /**
              * Phone No
              * @description Lead phone in E.164.
@@ -5158,6 +5190,12 @@ export interface components {
          * @description Full fronter-form update for an existing lead.
          */
         LeadUpdateRequest: {
+            /** Address */
+            address?: string | null;
+            /** Company */
+            company?: string | null;
+            /** Email */
+            email?: string | null;
             /** First Name */
             first_name: string;
             /** Last Name */
@@ -5167,6 +5205,8 @@ export interface components {
              * @description License plate. Required when vin is omitted.
              */
             license_plate?: string | null;
+            /** Mileage */
+            mileage?: number | null;
             /** Vehicle Make */
             vehicle_make: string;
             /** Vehicle Model */
@@ -5329,11 +5369,17 @@ export interface components {
          *     a bulk upload) can come back with some of them empty.
          */
         OwnSaleLead: {
+            /** Address */
+            address?: string | null;
+            /** Company */
+            company?: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Email */
+            email?: string | null;
             /** First Name */
             first_name?: string | null;
             /**
@@ -5345,6 +5391,8 @@ export interface components {
             last_name?: string | null;
             /** License Plate */
             license_plate?: string | null;
+            /** Mileage */
+            mileage?: number | null;
             /** Vehicle Make */
             vehicle_make?: string | null;
             /** Vehicle Model */
@@ -5758,6 +5806,12 @@ export interface components {
          *     rows may only have ``phone_no`` until a fronter fills the rest.
          */
         QualificationCustomer: {
+            /** Address */
+            address?: string | null;
+            /** Company */
+            company?: string | null;
+            /** Email */
+            email?: string | null;
             /** First Name */
             first_name?: string | null;
             /** Last Name */
@@ -5769,6 +5823,8 @@ export interface components {
             lead_id: string;
             /** License Plate */
             license_plate?: string | null;
+            /** Mileage */
+            mileage?: number | null;
             /** Phone No */
             phone_no: string;
             /** Vehicle Make */
