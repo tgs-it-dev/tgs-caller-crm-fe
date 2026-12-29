@@ -42,6 +42,7 @@ import {
   primaryRole,
   type Role,
 } from '@/lib/auth'
+import { NotificationBell } from '@/components/dashboard/NotificationBell'
 import { closerWorkspaceHref } from '@/lib/closer'
 import { can, type Permission } from '@/lib/permissions'
 import { roleLabel } from '@/lib/users'
@@ -809,25 +810,8 @@ function SidebarInner() {
             collapsed ? 'lg:py-3 lg:px-2 px-3' : 'px-3'
           }`}
         >
-          <div
-            className={`flex items-center gap-3 rounded-lg py-2.5 text-sm font-medium text-ink ${
-              collapsed ? 'lg:justify-center lg:px-2 px-3' : 'justify-between px-3'
-            }`}
-          >
-            <span className="flex items-center gap-3">
-              <span className="flex-shrink-0 p-1">
-                <BellIcon />
-              </span>
-              <span className={collapsed ? 'lg:hidden' : ''}>Notification</span>
-            </span>
-            <span
-              className={`flex min-w-[32px] flex-shrink-0 items-center justify-center rounded-xl bg-signal-red px-3 py-1.5 text-xs font-semibold leading-none text-white ${
-                collapsed ? 'lg:hidden' : ''
-              }`}
-            >
-              2
-            </span>
-          </div>
+          {/* On every desk, though only closers get notifications so far. */}
+          {userReady && <NotificationBell collapsed={collapsed} icon={<BellIcon />} />}
 
           {/* Every desk has one, so it sits with the account rather than in a desk's nav. */}
           <Link
