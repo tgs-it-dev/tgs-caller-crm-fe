@@ -7,6 +7,7 @@ import type { FieldError } from '../lib/apiError'
 import { roleSatisfies, type Role } from '../lib/auth'
 import type { CardEditRequestItem, FronterDetails } from '../lib/callbacks'
 import { CLOSER_DESK_SEEDS } from '../lib/closer'
+import type { NotificationItem } from '../lib/notifications'
 import type { ReconciliationException } from '../lib/exceptions'
 import type { CallLeg, InteractionEvent, InteractionTransfer } from '../lib/interactionDetail'
 import type { InteractionDetailResponse } from '../lib/interactions'
@@ -975,6 +976,60 @@ function mockSaleMatches(sale: CloserSaleSearchItem, q: string): boolean {
   if (text.some((field) => field?.toLowerCase().includes(needle))) return true
   const digits = q.replace(/\D/g, '')
   return Boolean(digits) && !/[a-z]/i.test(q) && sale.lead_phone.includes(digits)
+}
+
+// Each closer's notifications, newest first, kept in memory like the transfers.
+const MOCK_NOTIFICATIONS = new Map<string, NotificationItem[]>()
+
+function mockTransferNotification(
+  closerId: string,
+  transfer: { id: string; interaction_id: string; fronter_name: string | null },
+  leadName: string,
+  phone: string,
+  at: number,
+  read: boolean
+): NotificationItem {
+  const created_at = new Date(at).toISOString()
+  return {
+    id: `mock-notification-${closerId}-${transfer.id}`,
+    type: 'transfer.offered',
+    title: transfer.fronter_name ? `New transfer from ${transfer.fronter_name}` : 'New transfer',
+    body: leadName === phone ? phone : `${leadName} (${phone})`,
+    entity_type: 'transfer',
+    entity_id: transfer.id,
+    payload: { transfer_id: transfer.id, interaction_id: transfer.interaction_id },
+    read_at: read ? created_at : null,
+    is_read: read,
+    created_at,
+  }
+}
+
+/** A closer's list, seeded the first time with three transfers, two of them unread. */
+function mockNotificationsOf(closerId: string): NotificationItem[] {
+  let list = MOCK_NOTIFICATIONS.get(closerId)
+  if (!list) {
+    const now = Date.now()
+    list = [
+      ['Felix Fronter', 'Dana Reed', '+13235550142', 4, false],
+      ['Felix Fronter', 'Sam Ortiz', '+13235550188', 55, false],
+      ['Fiona Fronter', '+13235550117', '+13235550117', 26 * 60, true],
+    ].map(([fronter, lead, phone, minutes, read], n) =>
+      mockTransferNotification(
+        closerId,
+        { id: `seed-${n}`, interaction_id: `seed-call-${n}`, fronter_name: fronter as string },
+        lead as string,
+        phone as string,
+        now - (minutes as number) * 60_000,
+        read as boolean
+      )
+    )
+    MOCK_NOTIFICATIONS.set(closerId, list)
+  }
+  return list
+}
+
+function mockUnread(list: NotificationItem[]): number {
+  return list.filter((item) => !item.read_at).length
 }
 
 function mockAgentSeed(text: string): number {
@@ -6137,8 +6192,83 @@ export const handlers = [
       updated_at: now,
     }
     MOCK_TRANSFERS.set(transfer.id, transfer)
+    // As the API does, the closer it is pinned to hears about it.
+    if (pinnedId) {
+      // The mock calls carry no lead details, so a sample one stands in.
+      const item = mockTransferNotification(
+        pinnedId,
+        transfer,
+        'Jordan Lee',
+        '+13235550100',
+        Date.now(),
+        false
+      )
+      MOCK_NOTIFICATIONS.set(pinnedId, [item, ...mockNotificationsOf(pinnedId)])
+    }
 
     return res(ctx.status(201), ctx.json(transfer))
+  }),
+
+  rest.get('/notifications', (req, res, ctx) => {
+    const user = mockActor(req.headers.get('authorization'))
+    if (!user) {
+      return res(ctx.status(401), ctx.json(authErrorBody('Could not validate credentials', 'auth.not_authenticated')))
+    }
+    const params = req.url.searchParams
+    const all = mockNotificationsOf(user.id)
+    const list = params.get('unread_only') === 'true' ? all.filter((item) => !item.read_at) : all
+    const limit = Number(params.get('limit') ?? 20)
+    const offset = Number(params.get('offset') ?? 0)
+    return res(
+      ctx.json({
+        items: list.slice(offset, offset + limit),
+        total: list.length,
+        unread_count: mockUnread(all),
+        limit,
+        offset,
+      })
+    )
+  }),
+
+  rest.get('/notifications/unread-count', (req, res, ctx) => {
+    const user = mockActor(req.headers.get('authorization'))
+    if (!user) {
+      return res(ctx.status(401), ctx.json(authErrorBody('Could not validate credentials', 'auth.not_authenticated')))
+    }
+    return res(ctx.json({ unread_count: mockUnread(mockNotificationsOf(user.id)) }))
+  }),
+
+  rest.post('/notifications/read-all', (req, res, ctx) => {
+    const user = mockActor(req.headers.get('authorization'))
+    if (!user) {
+      return res(ctx.status(401), ctx.json(authErrorBody('Could not validate credentials', 'auth.not_authenticated')))
+    }
+    const list = mockNotificationsOf(user.id)
+    const at = new Date().toISOString()
+    const updated = mockUnread(list)
+    MOCK_NOTIFICATIONS.set(
+      user.id,
+      list.map((item) => (item.read_at ? item : { ...item, read_at: at, is_read: true }))
+    )
+    return res(ctx.json({ updated, unread_count: 0 }))
+  }),
+
+  rest.post('/notifications/:notificationId/read', (req, res, ctx) => {
+    const user = mockActor(req.headers.get('authorization'))
+    if (!user) {
+      return res(ctx.status(401), ctx.json(authErrorBody('Could not validate credentials', 'auth.not_authenticated')))
+    }
+    const list = mockNotificationsOf(user.id)
+    const found = list.find((item) => item.id === req.params.notificationId)
+    if (!found) {
+      return res(ctx.status(404), ctx.json(authErrorBody('notification not found', 'notification.not_found')))
+    }
+    const read = found.read_at ? found : { ...found, read_at: new Date().toISOString(), is_read: true }
+    MOCK_NOTIFICATIONS.set(
+      user.id,
+      list.map((item) => (item.id === found.id ? read : item))
+    )
+    return res(ctx.json(read))
   }),
 
   // Closer queue Accept (or workspace open fallback) claims a pending offer.

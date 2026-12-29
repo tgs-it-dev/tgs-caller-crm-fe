@@ -199,6 +199,12 @@ The administrator dashboard (`/admin`) is fed by `lib/liveStatus.ts`:
 `watchLiveStatus()` reads `GET /reporting/live`, then follows the
 `/realtime/ws` socket, which pushes the whole snapshot every 15 seconds.
 
+The socket itself is `followSocket()` in `lib/realtimeSocket.ts`, shared with
+the bell: tickets, reconnects, the silence limit and the MSW poll live there once.
+A tab holds one socket however many follow it: it carries every channel the user
+may hear, each caller reads only its own frames, and it closes when the last one
+stops.
+
 - The socket authenticates with a ticket from `POST /realtime/ticket`, and a
   ticket works once — mint a new one for every connection, reconnects included.
 - The socket doesn't replay, so re-read the snapshot after every connect.
@@ -213,6 +219,34 @@ The administrator dashboard (`/admin`) is fed by `lib/liveStatus.ts`:
 - Times show in the user's own zone, with its abbreviation. The counters read
   `funnel_today_by_timezone`, which carries today in every zone a user can
   choose, so one push gives each viewer their own day.
+
+## Notifications
+
+The bell, in the sidebar's bottom section on every desk (`NotificationBell`,
+through `lib/notifications.ts` and `/notifications`). Only closers get
+notifications so far; everyone else finds the panel empty.
+
+- **One kind so far:** `transfer.offered`, sent when a fronter names this closer.
+  Its row says "<fronter> sent you a transfer" with the lead's name and phone, from
+  the payload; any other kind shows its own title and body. No transfer status is
+  shown. Opening one marks it read and goes to the Queue (`NOTIFICATION_HREF`, one
+  entry per type).
+- **The panel slides out over the page,** beside the sidebar on a wide screen and
+  over everything on a narrow one. The page keeps its width behind it, dimmed. It
+  is MUI's `Drawer` with `disableEnforceFocus`, so the sidebar stays usable; it
+  closes on Escape, a click on the page, opening a notification or a new page.
+- **Unread first.** It opens on Unread (`unread_only=true`), with All beside it.
+  Both group by day in the user's zone (Today, Yesterday, then the date) and load
+  20 more as the list is scrolled to its end.
+- **Live from the socket.** The server pushes `notification.created`,
+  `notification.read` and `notifications.read_all` on the user's own channel, so
+  another tab's reads follow. The first page is read again after every connect,
+  since the socket doesn't replay. Under MSW it polls every 15 seconds.
+- **The count** caps at 99+, with no badge at zero; collapsed, it is a dot.
+- **A toast** names a new transfer with Open queue, except on the Queue, where it
+  is already in front of the closer.
+- **Mocks** seed three for each closer, two unread, and a transfer saved in mock
+  mode adds one for its closer.
 
 ## Fronter desk
 
