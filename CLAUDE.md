@@ -280,6 +280,15 @@ through `searchLeads()` in `lib/leads.ts`.
   reply is drawn, so a slow one can't replace it. The table reloads every 30
   seconds: each load is a full query on a busy team.
 - **The table is titled Callbacks,** so it never repeats the page's own "Leads".
+- **The lead form** (`LeadCreateForm`) is name, phone, vehicle and VIN or plate,
+  plus Email, Address, Company and Mileage, which are optional and live on the
+  lead. Every lead form shares it (New lead, Edit, Own Sale, the closer's Edit
+  details, the Team Admin's and the Super Admin's), so the fronter and the closer
+  edit the same values. The optional four are always sent: the form opens filled
+  from the lead, and a blank one goes as `null`, which clears it. Mileage takes
+  "45,000" and goes as a whole number. The server copies them into the call's
+  form, so a transfer sends nothing extra. Blank, they are left out of every view
+  rather than drawn as a dash.
 - **Opening a lead creates nothing.** `LeadEditDialog` asks for a call through
   `openLeadCall()` (`POST /leads/{id}/calls`) only when a save records a
   disposition or a transfer. The backend answers with the lead's latest call
@@ -345,6 +354,10 @@ does. The code, the API and the database keep `cart`.
   **Edit card** button. In the form, a saved number shows as its placeholder
   (`•••• 4242`); left blank it is kept (the request leaves it out), and typing
   replaces it. The CVV is checked by the API and discarded.
+- **Plan (months)** is optional, whole months from 1 to 120, after the amounts.
+  Unlike the numbers it comes back, so the form opens with it and a blank sends
+  `null`, which clears it. It stays editable while a card edit request locks the
+  card, like the amounts. `planOf` writes it as "24 months".
 - **Money goes as strings** (`"1800.00"`), formatted on blur and shown through
   `formatMoney`. `CURRENCY` in `lib/format.ts` is the one place the currency is
   set: the API stores amounts without one.
@@ -1070,6 +1083,10 @@ never loses a checked file or a sign-in list.
   them. A row with a Closer and no Fronter is that closer's Own Sale, unless the
   same closer has an open Callback Scheduled on the lead, which it then continues.
   Days are date-only strings: format them with `formatDay`, not `formatDate`.
+  The headings must be the template's own: unused optional columns may be left
+  out, but any other heading, or data under no heading, refuses the file. Address,
+  Email, Company and Mileage fill a lead's empty fields only; Plan (months) goes on
+  the card.
 - **Past uploads** (`PastUploadsTab`): New passwords on a users upload, for those
   who haven't chosen their own yet. Undo on an agent work upload; the API refuses
   it (409 `data_import.in_use`) once anyone has worked on what it added, or a later

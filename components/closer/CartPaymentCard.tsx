@@ -21,6 +21,7 @@ import {
   formatAmountInput,
   formatExpiryInput,
   maskTail,
+  planOf,
   problemsFromError,
   saveCart,
   toSaveRequest,
@@ -98,6 +99,7 @@ function SavedCart({ saved }: { saved: CartResponse }) {
           <Row label="Total">{formatMoney(saved.total_payment)}</Row>
           <Row label="Down">{formatMoney(saved.down_payment)}</Row>
           <Row label="Monthly">{formatMoney(saved.monthly_payment)}</Row>
+          <Row label="Plan">{planOf(saved.plan_months)}</Row>
         </dl>
       </section>
     </div>
@@ -517,6 +519,9 @@ export function CartPaymentCard({
                   amount: true,
                 })}
               </div>
+              {field('plan_months', 'Plan (months, optional)', 'Whole months, 1 to 120.', {
+                maxLength: 3,
+              })}
               {problems.payments && <Alert>{problems.payments}</Alert>}
             </fieldset>
           </>

@@ -8,7 +8,7 @@ import {
   latestFronterDisposition,
   type InteractionDispositionResponse,
 } from '@/lib/dispositions'
-import { formatDateTime, formatPhone, localZoneName } from '@/lib/format'
+import { formatDateTime, formatMileage, formatPhone, localZoneName } from '@/lib/format'
 import type {
   CallLeg,
   InteractionEvent,
@@ -159,6 +159,9 @@ export function TransfersPanel({ transfers }: { transfers: InteractionTransfer[]
 
 /** Dropped from the closer/admin card — no longer shown as named rows or extras. */
 const HIDDEN_SNAPSHOT_KEYS = new Set([
+  'email',
+  'address',
+  'company',
   'mileage',
   'state',
   'warranty_status',
@@ -362,6 +365,13 @@ export function QualificationPanel({ record }: { record: QualificationRecord | n
   const firstName = preferField(customer?.first_name)
   const lastName = preferField(customer?.last_name)
   const phone = preferField(customer?.phone_no)
+  // The lead's own optional fields: named rows when set, and never under Other.
+  const optional = [
+    ['Email:', preferField(customer?.email)],
+    ['Address:', preferField(customer?.address)],
+    ['Company:', preferField(customer?.company)],
+  ].filter(([, value]) => value)
+  const mileage = preferField(customer?.mileage)
   const year = preferField(customer?.vehicle_year, snapshot.vehicle_year)
   const make = preferField(customer?.vehicle_make, snapshot.vehicle_make)
   const model = preferField(customer?.vehicle_model, snapshot.vehicle_model)
@@ -376,6 +386,11 @@ export function QualificationPanel({ record }: { record: QualificationRecord | n
             <SnapshotRow label="First name:">{snapshotValue(firstName)}</SnapshotRow>
             <SnapshotRow label="Last name:">{snapshotValue(lastName)}</SnapshotRow>
             <SnapshotRow label="Phone:">{snapshotValue(phone ? formatPhone(phone) : '')}</SnapshotRow>
+            {optional.map(([label, value]) => (
+              <SnapshotRow key={label} label={label}>
+                {value}
+              </SnapshotRow>
+            ))}
           </dl>
         </SnapshotSection>
 
@@ -384,6 +399,7 @@ export function QualificationPanel({ record }: { record: QualificationRecord | n
             <SnapshotRow label="Make:">{snapshotValue(make)}</SnapshotRow>
             <SnapshotRow label="Model:">{snapshotValue(model)}</SnapshotRow>
             <SnapshotRow label="Year:">{snapshotValue(year)}</SnapshotRow>
+            {mileage && <SnapshotRow label="Mileage:">{formatMileage(mileage)}</SnapshotRow>}
           </dl>
         </SnapshotSection>
 

@@ -15,6 +15,8 @@ export type CartForm = {
   total_payment: string
   down_payment: string
   monthly_payment: string
+  /** Optional, the plan's length in whole months. */
+  plan_months: string
 }
 
 export type CartField = keyof CartForm
@@ -31,6 +33,16 @@ export const EMPTY_CART_FORM: CartForm = {
   total_payment: '',
   down_payment: '',
   monthly_payment: '',
+  plan_months: '',
+}
+
+export const PLAN_MONTHS_MIN = 1
+export const PLAN_MONTHS_MAX = 120
+
+/** A plan's length: "24 months", or "-" when none was given. */
+export function planOf(months: number | null | undefined) {
+  if (months == null) return '-'
+  return months === 1 ? '1 month' : `${months} months`
 }
 
 async function json<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
@@ -192,6 +204,10 @@ export function checkCart(
 
   if (policyNumberOf(form.policy_number).length > 64) found.policy_number = 'Use 64 characters or fewer.'
 
+  const plan = form.plan_months.trim()
+  if (plan && (!/^\d+$/.test(plan) || Number(plan) < PLAN_MONTHS_MIN || Number(plan) > PLAN_MONTHS_MAX))
+    found.plan_months = `Enter whole months, from ${PLAN_MONTHS_MIN} to ${PLAN_MONTHS_MAX}.`
+
   const total = toAmount(form.total_payment)
   const down = toAmount(form.down_payment)
   const monthly = toAmount(form.monthly_payment)
@@ -216,7 +232,8 @@ export function policyNumberOf(text: string): string {
 
 /**
  * The request for a form that passed `checkCart`. A blank account or routing
- * number is left out, which keeps the saved one.
+ * number is left out, which keeps the saved one. The plan comes back from the
+ * API and fills the form, so it is always sent: blank clears it.
  */
 export function toSaveRequest(form: CartForm): CartSaveRequest {
   const optional = (text: string) => text || null
@@ -231,6 +248,7 @@ export function toSaveRequest(form: CartForm): CartSaveRequest {
     total_payment: toAmount(form.total_payment) ?? '',
     down_payment: toAmount(form.down_payment) ?? '',
     monthly_payment: toAmount(form.monthly_payment) ?? '',
+    plan_months: form.plan_months.trim() ? Number(form.plan_months.trim()) : null,
   }
 }
 
@@ -243,6 +261,7 @@ export function formFromCart(cart: CartResponse): CartForm {
     total_payment: formatAmountInput(cart.total_payment),
     down_payment: formatAmountInput(cart.down_payment),
     monthly_payment: formatAmountInput(cart.monthly_payment),
+    plan_months: cart.plan_months != null ? String(cart.plan_months) : '',
   }
 }
 

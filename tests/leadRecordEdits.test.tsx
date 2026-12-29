@@ -23,9 +23,11 @@ const LEAD: LeadResponse = {
   source: 'manual',
   first_name: 'Jane',
   last_name: 'Doe',
+  email: 'jane@example.com',
   vehicle_make: 'Toyota',
   vehicle_year: 2019,
   vehicle_model: 'Camry',
+  mileage: 45000,
   vin: 'VIN123',
   license_plate: 'TX-1',
   created_at: AT,
@@ -122,7 +124,7 @@ const field = (label: RegExp) => screen.findByLabelText(label) as Promise<HTMLIn
 const save = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
 
 describe('editing from the lead page', () => {
-  it('saves the name, keeps both VIN and plate, locks the phone and shows the result', async () => {
+  it('saves the name, keeps both VIN and plate and the optional fields, locks the phone and shows the result', async () => {
     render(<LeadDetailScreen />)
     await press('Edit')
     const name = await field(/First name/)
@@ -137,6 +139,11 @@ describe('editing from the lead page', () => {
         body: {
           first_name: 'Janet',
           last_name: 'Doe',
+          // Filled from the lead and sent back as they were; blank ones stay blank.
+          email: 'jane@example.com',
+          address: null,
+          company: null,
+          mileage: 45000,
           vehicle_make: 'Toyota',
           vehicle_year: 2019,
           vehicle_model: 'Camry',
