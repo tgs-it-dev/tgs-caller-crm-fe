@@ -6798,6 +6798,11 @@ export interface components {
             campaigns: string[];
             /** Error Code */
             error_code: string | null;
+            /**
+             * Inferred Ingroups
+             * @description Groups treated as in-groups by elimination because call_status_stats omitted the type column; check that no fronter campaign appears here
+             */
+            inferred_ingroups?: string[];
             /** Ingroups */
             ingroups: components["schemas"]["QueueCount"][];
             /** Ok */

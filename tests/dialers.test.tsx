@@ -363,6 +363,27 @@ describe('the dialer dialog', () => {
     })
   })
 
+  it('names a missing campaigns_list permission, and the queues a dialer only implied', async () => {
+    const answers: DialerTest[] = [
+      { ...WORKS, ok: false, error_code: 'stats.vicidial.permission_denied', ingroups: [] },
+      { ...WORKS, inferred_ingroups: ['transfers'] },
+    ]
+    server.use(
+      rest.post('/admin/dialers/test', (_req, res, ctx) => res(ctx.json(answers.shift()!)))
+    )
+    open(null)
+    type(/^Name/, 'North dialer')
+    type(/^Address/, 'north.example.com')
+    type(/^Username/, 'reports')
+    type(/^Password/, 'first')
+    fireEvent.click(button('Test connection'))
+    await screen.findByText(/allow campaigns_list in the user's API allowed functions/)
+
+    fireEvent.click(button('Test connection'))
+    await screen.findByText('It works.')
+    expect(screen.getByText(/not on the dialer's campaign list: transfers\./)).toBeTruthy()
+  })
+
   it('never shows the saved password, keeps it unless replaced, and needs it for a new address', async () => {
     server.use(record('patch', '/admin/dialers/east', EAST))
     open(EAST)
