@@ -33,9 +33,15 @@ export type CloserQualificationSnapshot = {
   first_name: string
   last_name: string
   phone_no: string
+  /** Lead-only fields: read from `customer` alone, as older forms never carried them. */
+  email: string
+  address: string
+  company: string
   vehicle_year: string
   vehicle_make: string
   vehicle_model: string
+  /** Whole miles as text, such as "45000", or empty. */
+  mileage: string
   vin: string
   license_plate: string
 }
@@ -116,9 +122,13 @@ export const MOCK_CLOSER_SNAPSHOT: CloserQualificationSnapshot = {
   first_name: 'Jane',
   last_name: 'D.',
   phone_no: '+13235550142',
+  email: '',
+  address: '',
+  company: '',
   vehicle_year: '2019',
   vehicle_make: 'Toyota',
   vehicle_model: 'Camry',
+  mileage: '',
   vin: '',
   license_plate: '',
 }
@@ -154,9 +164,13 @@ export const CLOSER_DESK_SEEDS: readonly CloserDeskSeed[] = [
       first_name: 'Alex',
       last_name: 'R.',
       phone_no: '+13105550188',
+      email: 'alex.r@example.com',
+      address: '88 Ocean Ave, Santa Monica, CA 90401',
+      company: 'Rivera Plumbing',
       vehicle_year: '2021',
       vehicle_make: 'Honda',
       vehicle_model: 'Accord',
+      mileage: '38000',
       vin: '',
       license_plate: '',
     },
@@ -172,9 +186,13 @@ export const CLOSER_DESK_SEEDS: readonly CloserDeskSeed[] = [
       first_name: 'Priya',
       last_name: 'S.',
       phone_no: '+18135550177',
+      email: '',
+      address: '',
+      company: '',
       vehicle_year: '2016',
       vehicle_make: 'Ford',
       vehicle_model: 'F-150',
+      mileage: '',
       vin: '',
       license_plate: '',
     },
@@ -240,9 +258,13 @@ export function snapshotFromQualification(
     first_name: prefer(customer?.first_name),
     last_name: prefer(customer?.last_name),
     phone_no: prefer(customer?.phone_no),
+    email: prefer(customer?.email),
+    address: prefer(customer?.address),
+    company: prefer(customer?.company),
     vehicle_year: prefer(customer?.vehicle_year, snap.vehicle_year),
     vehicle_make: prefer(customer?.vehicle_make, snap.vehicle_make),
     vehicle_model: prefer(customer?.vehicle_model, snap.vehicle_model),
+    mileage: prefer(customer?.mileage),
     vin: prefer(customer?.vin, snap.vin),
     license_plate: prefer(customer?.license_plate, snap.license_plate),
   }

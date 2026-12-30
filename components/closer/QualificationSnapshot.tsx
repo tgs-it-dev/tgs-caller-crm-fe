@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { CloserQualificationSnapshot } from '@/lib/closer'
-import { formatPhone } from '@/lib/format'
+import { formatMileage, formatPhone } from '@/lib/format'
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -13,8 +13,18 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({
+  label,
+  value,
+  optional = false,
+}: {
+  label: string
+  value: string
+  /** A field most leads leave blank: left out when it is, rather than drawn as a dash. */
+  optional?: boolean
+}) {
   const text = value.trim()
+  if (optional && !text) return null
   return (
     <div className="grid grid-cols-1 gap-1 [&>*]:min-w-0 sm:grid-cols-2 sm:gap-x-8">
       <dt className="text-sm font-normal leading-[150%] text-body-text">{label}</dt>
@@ -57,12 +67,20 @@ export function QualificationSnapshot({
               label="Phone:"
               value={snapshot.phone_no ? formatPhone(snapshot.phone_no) : ''}
             />
+            <Row label="Email:" value={snapshot.email} optional />
+            <Row label="Address:" value={snapshot.address} optional />
+            <Row label="Company:" value={snapshot.company} optional />
           </Section>
 
           <Section title="Vehicle">
             <Row label="Make:" value={snapshot.vehicle_make} />
             <Row label="Model:" value={snapshot.vehicle_model} />
             <Row label="Year:" value={snapshot.vehicle_year} />
+            <Row
+              label="Mileage:"
+              value={snapshot.mileage ? formatMileage(snapshot.mileage) : ''}
+              optional
+            />
           </Section>
 
           <Section title="Identity">

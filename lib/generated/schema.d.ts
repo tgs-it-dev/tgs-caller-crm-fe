@@ -507,7 +507,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every Print Screen press in a range of days (Super Admin only)
+         * Every Print Screen press in a range of days (Super Admin or viewer)
          * @description Newest first, with who pressed it, their team now and the page they were on.
          *     Both dates are inclusive days. Only the press is known: the image never reaches
          *     the CRM.
@@ -1030,6 +1030,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/health/worker": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Worker Health
+         * @description Worker liveness. Checks whether the worker wrote a heartbeat within the last 2 minutes.
+         */
+        get: operations["worker_health_health_worker_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/integrations/ghl/_stub": {
         parameters: {
             query?: never;
@@ -1196,8 +1216,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Show a cart's full account and routing numbers (Super Admin only)
-         * @description Decrypt the call's cart for the Super Admin asking, and record that they saw it.
+         * Show a cart's full account and routing numbers (Super Admin or viewer)
+         * @description Decrypt the call's cart for the Super Admin or viewer asking, and record that they saw it.
          *
          *     A POST because each reveal writes an audit row; the numbers never go into
          *     that row, and the reply is never cached. Null before anything is saved.
@@ -1555,6 +1575,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the closer's own sales across all time
+         * @description Newest first. Includes the closer's accepted transfers (even from another team)
+         *     and Own Sales, excluding calls later re-dispositioned away from a sale. Never
+         *     returns payment numbers or amounts.
+         */
+        get: operations["search_my_sales_me_sales_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/stats": {
         parameters: {
             query?: never;
@@ -1619,6 +1661,77 @@ export interface paths {
         get: operations["stats_today_me_stats_today_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the current user's notifications
+         * @description Newest first. Never cached so bell counts stay immediate.
+         */
+        get: operations["list_my_notifications_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark all of the current user's notifications read */
+        post: operations["read_all_notifications_read_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count the current user's unread notifications */
+        get: operations["unread_count_notifications_unread_count_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/{notification_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark one notification read */
+        post: operations["read_one_notifications__notification_id__read_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3300,6 +3413,8 @@ export interface components {
             interaction_id: string;
             /** Monthly Payment */
             monthly_payment: string;
+            /** Plan Months */
+            plan_months?: number | null;
             /** Policy Number */
             policy_number: string | null;
             /** Routing Last4 */
@@ -3341,6 +3456,8 @@ export interface components {
             expiry?: string | null;
             /** Monthly Payment */
             monthly_payment: number | string;
+            /** Plan Months */
+            plan_months?: number | null;
             /** Policy Number */
             policy_number?: string | null;
             /**
@@ -3513,6 +3630,64 @@ export interface components {
             transfers_in: number;
             /** Transfers In Estimated */
             transfers_in_estimated: boolean;
+        };
+        /**
+         * CloserSaleSearchItem
+         * @description One of the closer's own sales, with customer, vehicle, policy, and QA summary.
+         */
+        CloserSaleSearchItem: {
+            /**
+             * Interaction Id
+             * Format: uuid
+             */
+            interaction_id: string;
+            /**
+             * Lead Id
+             * Format: uuid
+             */
+            lead_id: string;
+            /** Lead Name */
+            lead_name: string;
+            /** Lead Phone */
+            lead_phone: string;
+            /** License Plate */
+            license_plate: string | null;
+            /** Paid Month */
+            paid_month: string | null;
+            /** Policy Number */
+            policy_number: string | null;
+            /** Policy Status */
+            policy_status: ("cancelled" | "retained" | "pending") | null;
+            /** Qa Note */
+            qa_note: string | null;
+            /** Qa Score */
+            qa_score: number | null;
+            /**
+             * Sold At
+             * Format: date-time
+             */
+            sold_at: string;
+            /** Team Name */
+            team_name: string;
+            /** Vehicle Make */
+            vehicle_make: string | null;
+            /** Vehicle Model */
+            vehicle_model: string | null;
+            /** Vehicle Year */
+            vehicle_year: number | null;
+            /** Vin */
+            vin: string | null;
+        };
+        /** CloserSaleSearchResponse */
+        CloserSaleSearchResponse: {
+            /** Items */
+            items: components["schemas"]["CloserSaleSearchItem"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
         };
         /** ClosersResponse */
         ClosersResponse: {
@@ -4618,6 +4793,12 @@ export interface components {
          *     ``team_id`` come from the authenticated user (``user_teams``) — not the body.
          */
         LeadCreateRequest: {
+            /** Address */
+            address?: string | null;
+            /** Company */
+            company?: string | null;
+            /** Email */
+            email?: string | null;
             /** First Name */
             first_name: string;
             /** Last Name */
@@ -4627,6 +4808,8 @@ export interface components {
              * @description License plate. Required when vin is omitted.
              */
             license_plate?: string | null;
+            /** Mileage */
+            mileage?: number | null;
             /**
              * Phone No
              * @description Phone as entered; stored as E.164 in ``phone_no``.
@@ -4653,6 +4836,8 @@ export interface components {
             down_payment: string;
             /** Monthly Payment */
             monthly_payment: string;
+            /** Plan Months */
+            plan_months?: number | null;
             /** Policy Number */
             policy_number: string | null;
             /** Total Payment */
@@ -4678,6 +4863,8 @@ export interface components {
             monthly_payment: string;
             /** Paid Month */
             paid_month: string | null;
+            /** Plan Months */
+            plan_months?: number | null;
             /** Policy Number */
             policy_number: string | null;
             /** Policy Status */
@@ -4767,11 +4954,17 @@ export interface components {
         LeadHistoryLead: {
             /** Added By Name */
             added_by_name: string | null;
+            /** Address */
+            address?: string | null;
+            /** Company */
+            company?: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Email */
+            email?: string | null;
             /**
              * Id
              * Format: uuid
@@ -4781,6 +4974,8 @@ export interface components {
             lead_name: string;
             /** License Plate */
             license_plate: string | null;
+            /** Mileage */
+            mileage?: number | null;
             /** Phone No */
             phone_no: string;
             /**
@@ -4872,11 +5067,17 @@ export interface components {
         };
         /** LeadResponse */
         LeadResponse: {
+            /** Address */
+            address?: string | null;
+            /** Company */
+            company?: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Email */
+            email?: string | null;
             /** First Name */
             first_name?: string | null;
             /**
@@ -4898,6 +5099,8 @@ export interface components {
             last_name?: string | null;
             /** License Plate */
             license_plate?: string | null;
+            /** Mileage */
+            mileage?: number | null;
             /**
              * Phone No
              * @description Lead phone in E.164.
@@ -4987,6 +5190,12 @@ export interface components {
          * @description Full fronter-form update for an existing lead.
          */
         LeadUpdateRequest: {
+            /** Address */
+            address?: string | null;
+            /** Company */
+            company?: string | null;
+            /** Email */
+            email?: string | null;
             /** First Name */
             first_name: string;
             /** Last Name */
@@ -4996,6 +5205,8 @@ export interface components {
              * @description License plate. Required when vin is omitted.
              */
             license_plate?: string | null;
+            /** Mileage */
+            mileage?: number | null;
             /** Vehicle Make */
             vehicle_make: string;
             /** Vehicle Model */
@@ -5090,6 +5301,13 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** MarkAllReadResponse */
+        MarkAllReadResponse: {
+            /** Unread Count */
+            unread_count: number;
+            /** Updated */
+            updated: number;
+        };
         /**
          * NewPasswordsResponse
          * @description Fresh passwords for an upload's people who have not chosen their own yet.
@@ -5099,6 +5317,50 @@ export interface components {
             /** Users */
             users: components["schemas"]["SignInDetails"][];
         };
+        /** NotificationItem */
+        NotificationItem: {
+            /** Body */
+            body?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Entity Type */
+            entity_type?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Read */
+            readonly is_read: boolean;
+            /** Payload */
+            payload?: {
+                [key: string]: unknown;
+            };
+            /** Read At */
+            read_at?: string | null;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+        };
+        /** NotificationListResponse */
+        NotificationListResponse: {
+            /** Items */
+            items: components["schemas"]["NotificationItem"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+            /** Unread Count */
+            unread_count: number;
+        };
         /**
          * OwnSaleLead
          * @description The team's lead for the number, as the Own Sale form fills from it.
@@ -5107,11 +5369,17 @@ export interface components {
          *     a bulk upload) can come back with some of them empty.
          */
         OwnSaleLead: {
+            /** Address */
+            address?: string | null;
+            /** Company */
+            company?: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Email */
+            email?: string | null;
             /** First Name */
             first_name?: string | null;
             /**
@@ -5123,6 +5391,8 @@ export interface components {
             last_name?: string | null;
             /** License Plate */
             license_plate?: string | null;
+            /** Mileage */
+            mileage?: number | null;
             /** Vehicle Make */
             vehicle_make?: string | null;
             /** Vehicle Model */
@@ -5536,6 +5806,12 @@ export interface components {
          *     rows may only have ``phone_no`` until a fronter fills the rest.
          */
         QualificationCustomer: {
+            /** Address */
+            address?: string | null;
+            /** Company */
+            company?: string | null;
+            /** Email */
+            email?: string | null;
             /** First Name */
             first_name?: string | null;
             /** Last Name */
@@ -5547,6 +5823,8 @@ export interface components {
             lead_id: string;
             /** License Plate */
             license_plate?: string | null;
+            /** Mileage */
+            mileage?: number | null;
             /** Phone No */
             phone_no: string;
             /** Vehicle Make */
@@ -6520,6 +6798,11 @@ export interface components {
             campaigns: string[];
             /** Error Code */
             error_code: string | null;
+            /**
+             * Inferred Ingroups
+             * @description Groups treated as in-groups by elimination because call_status_stats omitted the type column; check that no fronter campaign appears here
+             */
+            inferred_ingroups?: string[];
             /** Ingroups */
             ingroups: components["schemas"]["QueueCount"][];
             /** Ok */
@@ -6750,6 +7033,11 @@ export interface components {
             /** Items */
             items: components["schemas"]["UnlinkedId"][];
         };
+        /** UnreadCountResponse */
+        UnreadCountResponse: {
+            /** Unread Count */
+            unread_count: number;
+        };
         /**
          * UpdateDialerRequest
          * @description Only what is sent is changed. A new address needs the password again.
@@ -6966,6 +7254,14 @@ export interface components {
              * @enum {string}
              */
             status: "new" | "existing";
+        };
+        /** WorkerHealthResponse */
+        WorkerHealthResponse: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "up" | "down";
         };
         /** ZoneFunnelCounts */
         ZoneFunnelCounts: {
@@ -9398,6 +9694,35 @@ export interface operations {
             };
         };
     };
+    worker_health_health_worker_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerHealthResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerHealthResponse"];
+                };
+            };
+        };
+    };
     stub_integrations_ghl__stub_get: {
         parameters: {
             query?: never;
@@ -10482,6 +10807,54 @@ export interface operations {
             };
         };
     };
+    search_my_sales_me_sales_get: {
+        parameters: {
+            query?: {
+                /** @description Search policy number, customer phone or name, VIN, license plate, or vehicle details. */
+                q?: string | null;
+                policy_status?: ("cancelled" | "retained" | "pending") | null;
+                /** @description Inclusive start business day in the caller's time zone. */
+                start?: string | null;
+                /** @description Inclusive end business day in the caller's time zone. */
+                end?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloserSaleSearchResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     my_stats_me_stats_get: {
         parameters: {
             query?: {
@@ -10592,6 +10965,164 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TodaysStatsResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_my_notifications_notifications_get: {
+        parameters: {
+            query?: {
+                unread_only?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationListResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_all_notifications_read_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkAllReadResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unread_count_notifications_unread_count_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadCountResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_one_notifications__notification_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationItem"];
                 };
             };
             /** @description Client Error */

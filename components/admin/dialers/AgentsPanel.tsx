@@ -53,6 +53,7 @@ export function AgentsPanel({
   reload,
   onFilters,
   onSaved,
+  readOnly = false,
 }: {
   dialers: DialerItem[]
   teams: Team[]
@@ -63,6 +64,8 @@ export function AgentsPanel({
   reload: number
   onFilters: (next: AgentFilters) => void
   onSaved: () => void
+  /** View Only reads who has which ID, and downloads the list, but changes none. */
+  readOnly?: boolean
 }) {
   const [list, setList] = useState<{ items: LinkedAgent[]; total: number } | null>(null)
   const [loadFailed, setLoadFailed] = useState<string | null>(null)
@@ -234,17 +237,19 @@ export function AgentsPanel({
                 Download list
               </Button>
             </div>
-            <div className="w-[130px]">
-              <Button
-                size="small"
-                variant="secondary"
-                onClick={() => setUploading(true)}
-                disabled={count > 0}
-                title={count > 0 ? 'Save or discard your changes first.' : undefined}
-              >
-                Upload list
-              </Button>
-            </div>
+            {!readOnly && (
+              <div className="w-[130px]">
+                <Button
+                  size="small"
+                  variant="secondary"
+                  onClick={() => setUploading(true)}
+                  disabled={count > 0}
+                  title={count > 0 ? 'Save or discard your changes first.' : undefined}
+                >
+                  Upload list
+                </Button>
+              </div>
+            )}
           </div>
         }
         toolbar={
@@ -337,36 +342,40 @@ export function AgentsPanel({
           {
             id: 'dialer',
             header: 'Dialer',
-            render: (agent) => (
-              <div className="w-[180px]">
-                <Select
-                  size="small"
-                  aria-label={`${agent.name}'s dialer`}
-                  value={draftOf(agent).dialerId}
-                  onChange={(event) =>
-                    change(
-                      agent,
-                      event.target.value
-                        ? { dialerId: event.target.value }
-                        : { dialerId: '', vicidialUserId: '' }
-                    )
-                  }
-                >
-                  <option value="">No dialer</option>
-                  {dialers.map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            ),
+            render: (agent) =>
+              readOnly ? (
+                (agent.link?.dialer_name ?? '-')
+              ) : (
+                <div className="w-[180px]">
+                  <Select
+                    size="small"
+                    aria-label={`${agent.name}'s dialer`}
+                    value={draftOf(agent).dialerId}
+                    onChange={(event) =>
+                      change(
+                        agent,
+                        event.target.value
+                          ? { dialerId: event.target.value }
+                          : { dialerId: '', vicidialUserId: '' }
+                      )
+                    }
+                  >
+                    <option value="">No dialer</option>
+                    {dialers.map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              ),
           },
           {
             id: 'id',
             header: 'Dialer user ID',
             render: (agent) => {
               const { dialerId, vicidialUserId } = draftOf(agent)
+              if (readOnly) return agent.link?.vicidial_user_id ?? '-'
               return (
                 <div className="w-[190px]">
                   <DialerIdBox

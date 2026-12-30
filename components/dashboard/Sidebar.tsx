@@ -42,6 +42,7 @@ import {
   primaryRole,
   type Role,
 } from '@/lib/auth'
+import { NotificationBell } from '@/components/dashboard/NotificationBell'
 import { closerWorkspaceHref } from '@/lib/closer'
 import { can, type Permission } from '@/lib/permissions'
 import { roleLabel } from '@/lib/users'
@@ -408,17 +409,16 @@ const SUPER_ADMIN_NAV: NavItem[] = [
   ...ADMIN_QA_NAV_ITEMS,
 ]
 
-/** Screens that set something up or hold sign-in material: not for someone who only reads. */
-const NOT_FOR_VIEWERS = ['/admin/dialers', '/admin/data-upload', '/admin/screenshots']
-
 /**
  * View Only: the dashboard, then everything a Super Admin reads, over every
- * team. Dialers, Data upload and Screenshots are left out; each is setup or a
- * security record rather than something to look at.
+ * team, each screen with its write controls hidden. Dialers asks for the
+ * config permission, which View Only never holds, so it is let through by name.
  */
 const VIEWER_NAV: NavItem[] = [
   TEAM_ADMIN_NAV[0],
-  ...SUPER_ADMIN_NAV.filter((item) => !NOT_FOR_VIEWERS.includes(item.href)),
+  ...SUPER_ADMIN_NAV.map((item) =>
+    item.href === '/admin/dialers' ? { ...item, permission: undefined } : item
+  ),
 ]
 
 /** QA Manager: QA, QA stats and Users, with no Teams, Campaigns or company reporting. */
@@ -810,25 +810,8 @@ function SidebarInner() {
             collapsed ? 'lg:py-3 lg:px-2 px-3' : 'px-3'
           }`}
         >
-          <div
-            className={`flex items-center gap-3 rounded-lg py-2.5 text-sm font-medium text-ink ${
-              collapsed ? 'lg:justify-center lg:px-2 px-3' : 'justify-between px-3'
-            }`}
-          >
-            <span className="flex items-center gap-3">
-              <span className="flex-shrink-0 p-1">
-                <BellIcon />
-              </span>
-              <span className={collapsed ? 'lg:hidden' : ''}>Notification</span>
-            </span>
-            <span
-              className={`flex min-w-[32px] flex-shrink-0 items-center justify-center rounded-xl bg-signal-red px-3 py-1.5 text-xs font-semibold leading-none text-white ${
-                collapsed ? 'lg:hidden' : ''
-              }`}
-            >
-              2
-            </span>
-          </div>
+          {/* On every desk, though only closers get notifications so far. */}
+          {userReady && <NotificationBell collapsed={collapsed} icon={<BellIcon />} />}
 
           {/* Every desk has one, so it sits with the account rather than in a desk's nav. */}
           <Link

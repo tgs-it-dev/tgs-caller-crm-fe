@@ -25,6 +25,29 @@ export const LEAD_PHONE_MIN = 7
 export const LEAD_PHONE_MAX = 32
 export const VEHICLE_YEAR_MIN = 1900
 export const VEHICLE_YEAR_MAX = 2100
+export const LEAD_ADDRESS_MAX = 500
+export const LEAD_EMAIL_MAX = 255
+export const LEAD_COMPANY_MAX = 120
+export const MILEAGE_MIN = 0
+export const MILEAGE_MAX = 2_000_000
+
+/** The API's email check: something, an @, then a domain with at least one dot. */
+const LEAD_EMAIL = /^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$/
+
+export function isLeadEmail(text: string): boolean {
+  return LEAD_EMAIL.test(text)
+}
+
+/**
+ * A typed mileage as a whole number, or null when it isn't one. Thousands commas
+ * are fine ("45,000"), as long as they group in threes.
+ */
+export function mileageOf(text: string): number | null {
+  const typed = text.trim()
+  if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)$/.test(typed)) return null
+  const miles = Number(typed.replace(/,/g, ''))
+  return miles >= MILEAGE_MIN && miles <= MILEAGE_MAX ? miles : null
+}
 
 /**
  * An authenticated call that keeps its failures intact.

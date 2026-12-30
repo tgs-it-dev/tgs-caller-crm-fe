@@ -3,13 +3,17 @@ import { rest } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeadDetailScreen, LeadRecord } from '@/components/admin/LeadDetailScreen'
-import { ACCESS_TOKEN_KEY } from '@/lib/auth'
+import { ACCESS_TOKEN_KEY, type Role } from '@/lib/auth'
 import type { LeadHistory, LeadResponse } from '@/lib/leads'
 
 // A Super Admin's corrections from a lead's full view, against MSW.
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams('id=lead-1'),
+}))
+const signedIn = vi.hoisted(() => ({ roles: ['super_admin'] as Role[] }))
+vi.mock('@/components/auth/CurrentUserProvider', () => ({
+  useCurrentUser: () => ({ status: 'ready', user: { id: '8', name: 'Sam', roles: signedIn.roles } }),
 }))
 
 const AT = '2026-12-01T15:00:00Z'
@@ -19,9 +23,11 @@ const LEAD: LeadResponse = {
   source: 'manual',
   first_name: 'Jane',
   last_name: 'Doe',
+  email: 'jane@example.com',
   vehicle_make: 'Toyota',
   vehicle_year: 2019,
   vehicle_model: 'Camry',
+  mileage: 45000,
   vin: 'VIN123',
   license_plate: 'TX-1',
   created_at: AT,
@@ -74,6 +80,7 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }))
 afterAll(() => server.close())
 beforeEach(() => {
   sent = []
+  signedIn.roles = ['super_admin']
   history = {
     lead: {
       id: 'lead-1',
@@ -117,7 +124,7 @@ const field = (label: RegExp) => screen.findByLabelText(label) as Promise<HTMLIn
 const save = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
 
 describe('editing from the lead page', () => {
-  it('saves the name, keeps both VIN and plate, locks the phone and shows the result', async () => {
+  it('saves the name, keeps both VIN and plate and the optional fields, locks the phone and shows the result', async () => {
     render(<LeadDetailScreen />)
     await press('Edit')
     const name = await field(/First name/)
@@ -132,6 +139,11 @@ describe('editing from the lead page', () => {
         body: {
           first_name: 'Janet',
           last_name: 'Doe',
+          // Filled from the lead and sent back as they were; blank ones stay blank.
+          email: 'jane@example.com',
+          address: null,
+          company: null,
+          mileage: 45000,
           vehicle_make: 'Toyota',
           vehicle_year: 2019,
           vehicle_model: 'Camry',
@@ -189,6 +201,13 @@ describe('editing from the lead page', () => {
     await screen.findByText(/A closer is on a call with this lead/)
     fireEvent.change(await field(/Policy number/), { target: { value: 'AW101' } })
     await waitFor(() => expect(save().disabled).toBe(false))
+  })
+
+  it('lets View Only see full card numbers, with nothing to edit', async () => {
+    signedIn.roles = ['viewer']
+    render(<LeadDetailScreen />)
+    expect(await screen.findAllByRole('button', { name: 'Show full numbers' })).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /^(Edit|Add policy)/ })).toBeNull()
   })
 
   it('has no edit buttons where none are passed', () => {

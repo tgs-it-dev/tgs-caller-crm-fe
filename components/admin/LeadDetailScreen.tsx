@@ -12,8 +12,8 @@ import { DataTable, type DataColumn } from '@/components/ui/DataTable'
 import { PageShell } from '@/components/ui/PageShell'
 import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
 import { AuthError, isReadOnly } from '@/lib/auth'
-import { revealCartNumbers, type CartNumbers } from '@/lib/cart'
-import { formatDateTime, formatMoney, formatPhone, localZoneName } from '@/lib/format'
+import { planOf, revealCartNumbers, type CartNumbers } from '@/lib/cart'
+import { formatDateTime, formatMileage, formatMoney, formatPhone, localZoneName } from '@/lib/format'
 import { SOURCE_LABEL } from '@/lib/leadSource'
 import { formatMonth } from '@/lib/policies'
 import { POLICY_STATUS_LABEL, POLICY_STATUS_TONE } from '@/lib/retention'
@@ -59,6 +59,10 @@ const FIELD_LABEL: Record<string, string> = {
   first_name: 'First name',
   last_name: 'Last name',
   phone_no: 'Phone',
+  email: 'Email',
+  address: 'Address',
+  company: 'Company',
+  mileage: 'Mileage',
   vehicle_year: 'Year',
   vehicle_make: 'Make',
   vehicle_model: 'Model',
@@ -204,6 +208,11 @@ export function LeadCard({
           <Pair label="VIN">{lead.vin ?? '-'}</Pair>
           <Pair label="Source">{SOURCE_LABEL[lead.source]}</Pair>
           <Pair label="License plate">{lead.license_plate ?? '-'}</Pair>
+          {/* Optional, so left out when blank rather than a row of dashes. */}
+          {lead.email && <Pair label="Email">{lead.email}</Pair>}
+          {lead.mileage != null && <Pair label="Mileage">{formatMileage(lead.mileage)}</Pair>}
+          {lead.address && <Pair label="Address">{lead.address}</Pair>}
+          {lead.company && <Pair label="Company">{lead.company}</Pair>}
           <Pair label="Added by">{lead.added_by_name ?? '-'}</Pair>
           <Pair label="Last updated">{formatDateTime(lead.updated_at)}</Pair>
         </Pairs>
@@ -386,6 +395,8 @@ export function CartCard({
         <Pair label="Expiry">{cart.expiry ?? '-'}</Pair>
         <Pair label="Monthly">{formatMoney(cart.monthly_payment)}</Pair>
         <Pair label="Policy number">{cart.policy_number ?? '-'}</Pair>
+        {/* Here so it sits under Monthly, in the amounts' column. */}
+        <Pair label="Plan">{planOf(cart.plan_months)}</Pair>
         <Pair label="Paid">{cart.paid_month ? formatMonth(cart.paid_month) : 'Not paid'}</Pair>
         <Pair label="Policy status">
           {cart.policy_status ? (
@@ -460,7 +471,9 @@ function describe(event: Row): {
         detail: event.changes
           .map((change) => {
             const field = FIELD_LABEL[change.field] ?? change.field
-            return `${field}: ${change.before ?? '-'} → ${change.after ?? '-'}`
+            const shown = (value: string | null | undefined) =>
+              value == null ? '-' : change.field === 'mileage' ? formatMileage(value) : value
+            return `${field}: ${shown(change.before)} → ${shown(change.after)}`
           })
           .join(' · '),
       }
@@ -524,6 +537,7 @@ function describe(event: Row): {
         `Total ${formatMoney(amounts.total_payment)}`,
         `Down ${formatMoney(amounts.down_payment)}`,
         `Monthly ${formatMoney(amounts.monthly_payment)}`,
+        ...(amounts.plan_months != null ? [planOf(amounts.plan_months)] : []),
         ...(amounts.policy_number ? [`Policy ${amounts.policy_number}`] : []),
       ]
       return { text: 'Card saved', badges, detail: parts?.join(' · ') }
@@ -669,7 +683,8 @@ export function LeadDetailScreen() {
   const params = useSearchParams()
   const leadId = params.get('id') ?? ''
   const back = BACK_FROM[params.get('from') ?? ''] ?? REPORTS
-  // View Only reads the whole record: no edits, and a card's full numbers stay masked.
+  // View Only reads the whole record, full card numbers included (each look is logged),
+  // but edits nothing.
   const { user } = useCurrentUser()
   const readOnly = Boolean(user && isReadOnly(user.roles))
   const [load, setLoad] = useState<LoadState>({ status: 'loading' })
@@ -729,7 +744,7 @@ export function LeadDetailScreen() {
         <>
           <LeadRecord
             history={load.history}
-            revealable={!readOnly}
+            revealable
             onEditLead={readOnly ? undefined : () => setEditing('lead')}
             onEditPolicy={readOnly ? undefined : setEditing}
           />

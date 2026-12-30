@@ -111,6 +111,24 @@ export function fetchMySales(
   return read<AgentSaleList>(`/me/stats/sales?${query}`, token)
 }
 
+export type CloserSaleSearchItem = components['schemas']['CloserSaleSearchItem']
+export type CloserSaleSearchList = components['schemas']['CloserSaleSearchResponse']
+export type SalePolicyStatus = NonNullable<CloserSaleSearchItem['policy_status']>
+
+/** The longest search the API takes. */
+export const SALE_SEARCH_MAX = 64
+
+/** The signed-in closer's own sales from all time matching `q`, newest first. */
+export function searchMySales(
+  search: { q: string; status: SalePolicyStatus | null },
+  page: Page,
+  token: string
+): Promise<CloserSaleSearchList> {
+  const query = new URLSearchParams({ q: search.q, ...pageOf(page) })
+  if (search.status) query.set('policy_status', search.status)
+  return read<CloserSaleSearchList>(`/me/sales?${query}`, token)
+}
+
 /** Every fronter or closer the admin may see, or one when `agentId` is set. */
 export function fetchAgentStats(
   choice: PeriodChoice,

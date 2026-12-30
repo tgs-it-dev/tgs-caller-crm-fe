@@ -7,6 +7,7 @@ import type { FieldError } from '../lib/apiError'
 import { roleSatisfies, type Role } from '../lib/auth'
 import type { CardEditRequestItem, FronterDetails } from '../lib/callbacks'
 import { CLOSER_DESK_SEEDS } from '../lib/closer'
+import type { NotificationItem } from '../lib/notifications'
 import type { ReconciliationException } from '../lib/exceptions'
 import type { CallLeg, InteractionEvent, InteractionTransfer } from '../lib/interactionDetail'
 import type { InteractionDetailResponse } from '../lib/interactions'
@@ -17,6 +18,7 @@ import type {
   LeadResponse,
   LeadUpdate,
 } from '../lib/leads'
+import { isLeadEmail } from '../lib/leads'
 import type { PaidUpload, PolicyLookup } from '../lib/policies'
 import type {
   RetentionSale,
@@ -47,6 +49,7 @@ import type {
   AgentSaleKind,
   AgentStats,
   AgentTargets,
+  CloserSaleSearchItem,
 } from '../lib/agentStats'
 import { BUSINESS_TIMEZONE, TIME_ZONES, type TimeZoneName } from '../lib/format'
 import type {
@@ -923,6 +926,113 @@ function mockAgentWindow(
   return { window: { period, ...mockPeriodWindow(period, day), timezone } }
 }
 
+const MOCK_SEARCH_VEHICLES = [
+  [2019, 'Toyota', 'Camry'],
+  [2021, 'Honda', 'Civic'],
+  [2017, 'Ford', 'F-150'],
+  [2020, 'Chevrolet', 'Malibu'],
+  [2022, 'Hyundai', 'Elantra'],
+] as const
+const MOCK_SEARCH_STATUSES = ['retained', 'pending', 'retained', 'cancelled', null] as const
+
+/** Forty sales a mock closer made over the last two hundred days, newest first. */
+function mockCloserSaleHistory(userId: string): CloserSaleSearchItem[] {
+  const seed = mockAgentSeed(userId)
+  return Array.from({ length: 40 }, (_, n) => {
+    const nth = seed + n
+    const [year, make, model] = MOCK_SEARCH_VEHICLES[n % MOCK_SEARCH_VEHICLES.length]
+    const soldAt = Date.now() - (n * 5 + 1) * 86_400_000
+    const paid = n % 3 === 0 ? new Date(soldAt + 30 * 86_400_000) : null
+    return {
+      interaction_id: `mock-search-sale-${userId}-${n}`,
+      lead_id: `mock-search-lead-${userId}-${n}`,
+      sold_at: new Date(soldAt).toISOString(),
+      lead_name: mockLeadName(nth),
+      lead_phone: mockLeadPhone(nth),
+      vehicle_year: year,
+      vehicle_make: make,
+      vehicle_model: model,
+      vin: n % 6 === 5 ? null : `1HGCM82633A${String(100_000 + nth).slice(-6)}`,
+      license_plate: n % 7 === 6 ? null : `ABC${String(1000 + nth).slice(-4)}`,
+      policy_number: n % 8 === 7 ? null : `POL-${String(20_000 + nth).slice(-5)}`,
+      policy_status: MOCK_SEARCH_STATUSES[n % MOCK_SEARCH_STATUSES.length],
+      paid_month: paid && paid.getTime() < Date.now() ? `${paid.toISOString().slice(0, 7)}-01` : null,
+      team_name: 'East',
+      qa_score: n % 3 === 2 ? null : 60 + (nth % 40),
+      qa_note: n % 4 === 0 ? 'Clean call, every disclosure read.' : null,
+    }
+  })
+}
+
+/** The API's search: any part of the name, VIN, plate, policy or vehicle, and the phone by its digits. */
+function mockSaleMatches(sale: CloserSaleSearchItem, q: string): boolean {
+  const needle = q.toLowerCase()
+  const text = [
+    sale.lead_name,
+    sale.vin,
+    sale.license_plate,
+    sale.policy_number,
+    `${sale.vehicle_year ?? ''} ${sale.vehicle_make ?? ''} ${sale.vehicle_model ?? ''}`,
+  ]
+  if (text.some((field) => field?.toLowerCase().includes(needle))) return true
+  const digits = q.replace(/\D/g, '')
+  return Boolean(digits) && !/[a-z]/i.test(q) && sale.lead_phone.includes(digits)
+}
+
+// Each closer's notifications, newest first, kept in memory like the transfers.
+const MOCK_NOTIFICATIONS = new Map<string, NotificationItem[]>()
+
+function mockTransferNotification(
+  closerId: string,
+  transfer: { id: string; interaction_id: string; fronter_name: string | null },
+  leadName: string,
+  phone: string,
+  at: number,
+  read: boolean
+): NotificationItem {
+  const created_at = new Date(at).toISOString()
+  return {
+    id: `mock-notification-${closerId}-${transfer.id}`,
+    type: 'transfer.offered',
+    title: transfer.fronter_name ? `New transfer from ${transfer.fronter_name}` : 'New transfer',
+    body: leadName === phone ? phone : `${leadName} (${phone})`,
+    entity_type: 'transfer',
+    entity_id: transfer.id,
+    payload: { transfer_id: transfer.id, interaction_id: transfer.interaction_id },
+    read_at: read ? created_at : null,
+    is_read: read,
+    created_at,
+  }
+}
+
+/** A closer's list, seeded the first time with three transfers, two of them unread. */
+function mockNotificationsOf(closerId: string): NotificationItem[] {
+  let list = MOCK_NOTIFICATIONS.get(closerId)
+  if (!list) {
+    const now = Date.now()
+    list = [
+      ['Felix Fronter', 'Dana Reed', '+13235550142', 4, false],
+      ['Felix Fronter', 'Sam Ortiz', '+13235550188', 55, false],
+      ['Fiona Fronter', '+13235550117', '+13235550117', 26 * 60, true],
+    ].map(([fronter, lead, phone, minutes, read], n) =>
+      mockTransferNotification(
+        closerId,
+        { id: `seed-${n}`, interaction_id: `seed-call-${n}`, fronter_name: fronter as string },
+        lead as string,
+        phone as string,
+        now - (minutes as number) * 60_000,
+        read as boolean
+      )
+    )
+    MOCK_NOTIFICATIONS.set(closerId, list)
+  }
+  return list
+}
+
+function mockUnread(list: NotificationItem[]): number {
+  return list.filter((item) => !item.read_at).length
+}
+
 function mockAgentSeed(text: string): number {
   return text.split('').reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) % 9973, 7)
 }
@@ -1367,9 +1477,13 @@ function mockStoryLead(leadId: string): LeadResponse | null {
     source: lead.source,
     first_name: named[0] ?? null,
     last_name: named.slice(1).join(' ') || null,
+    email: lead.email ?? null,
+    address: lead.address ?? null,
+    company: lead.company ?? null,
     vehicle_make: lead.vehicle_make,
     vehicle_year: lead.vehicle_year,
     vehicle_model: lead.vehicle_model,
+    mileage: lead.mileage ?? null,
     vin: lead.vin,
     license_plate: lead.license_plate,
     created_at: lead.created_at,
@@ -1483,9 +1597,14 @@ function mockLeadStory(leadId: string): LeadHistory | null {
       id: leadId,
       lead_name: mockLeadName(nth),
       phone_no: mockLeadPhone(nth),
+      // Every other lead carries the optional fields, so both shapes show.
+      email: nth % 2 === 0 ? `lead${nth}@example.com` : null,
+      address: nth % 2 === 0 ? `${100 + nth} Main St, Austin, TX 78701` : null,
+      company: nth % 4 === 0 ? 'Lone Star Hauling' : null,
       vehicle_year: 2016 + (nth % 6),
       vehicle_make: civic ? 'Honda' : 'Toyota',
       vehicle_model: civic ? 'Civic' : 'Camry',
+      mileage: nth % 2 === 0 ? 30_000 + nth * 1_000 : null,
       vin: nth % 3 === 0 ? null : `1HGCM82633A${String(100_000 + nth).slice(-6)}`,
       license_plate: nth % 3 === 0 ? `TX-${String(1000 + nth).slice(-4)}` : null,
       team_id: team.id,
@@ -1689,9 +1808,13 @@ function customerFromLead(lead: LeadResponse): QualificationCustomer {
     phone_no: lead.phone_no,
     first_name: lead.first_name ?? null,
     last_name: lead.last_name ?? null,
+    email: lead.email ?? null,
+    address: lead.address ?? null,
+    company: lead.company ?? null,
     vehicle_make: lead.vehicle_make ?? null,
     vehicle_year: lead.vehicle_year ?? null,
     vehicle_model: lead.vehicle_model ?? null,
+    mileage: lead.mileage ?? null,
     vin: lead.vin ?? null,
     license_plate: lead.license_plate ?? null,
   }
@@ -1815,11 +1938,27 @@ type LeadFormBody = {
   first_name?: string
   last_name?: string
   phone_no?: string
+  email?: string | null
+  address?: string | null
+  company?: string | null
   vehicle_make?: string
   vehicle_year?: number
   vehicle_model?: string
+  mileage?: number | null
   vin?: string | null
   license_plate?: string | null
+}
+
+type LeadExtras = Pick<LeadResponse, 'email' | 'address' | 'company' | 'mileage'>
+
+/** The optional fields a form sent, as the API saves them: one left out keeps the lead's. */
+function mockLeadExtras(body: LeadFormBody): Partial<LeadExtras> {
+  const extras: Partial<LeadExtras> = {}
+  if ('email' in body) extras.email = body.email?.trim().toLowerCase() || null
+  if ('address' in body) extras.address = body.address?.trim() || null
+  if ('company' in body) extras.company = body.company?.trim() || null
+  if ('mileage' in body) extras.mileage = body.mileage ?? null
+  return extras
 }
 
 function mockValidateLeadForm(body: LeadFormBody): FieldError[] {
@@ -1836,6 +1975,16 @@ function mockValidateLeadForm(body: LeadFormBody): FieldError[] {
     'vehicle_year',
     typeof year === 'number' && Number.isInteger(year) && year >= 1900 && year <= 2100,
     'Enter a year between 1900 and 2100.'
+  )
+  const email = body.email?.trim()
+  need('email', !email || (email.length <= 255 && isLeadEmail(email)), 'invalid email address')
+  need('address', (body.address?.trim().length ?? 0) <= 500, 'at most 500 characters')
+  need('company', (body.company?.trim().length ?? 0) <= 120, 'at most 120 characters')
+  const miles = body.mileage
+  need(
+    'mileage',
+    miles == null || (Number.isInteger(miles) && miles >= 0 && miles <= 2_000_000),
+    'mileage must be a whole number from 0 to 2,000,000'
   )
   const vin = body.vin?.trim()
   const plate = body.license_plate?.trim()
@@ -1858,6 +2007,7 @@ function addMockFormLead(teamId: string, actorId: string, body: LeadFormBody): M
   const formFields = {
     first_name: body.first_name!.trim(),
     last_name: body.last_name!.trim(),
+    ...mockLeadExtras(body),
     vehicle_make: body.vehicle_make!.trim(),
     vehicle_year: body.vehicle_year!,
     vehicle_model: body.vehicle_model!.trim(),
@@ -2017,9 +2167,13 @@ function seedCloserQualification(
     first_name: string
     last_name: string
     phone_no: string
+    email?: string
+    address?: string
+    company?: string
     vehicle_year: string
     vehicle_make: string
     vehicle_model: string
+    mileage?: string
     vin: string
     license_plate: string
   },
@@ -2034,6 +2188,10 @@ function seedCloserQualification(
   lead.vehicle_year = Number(snapshot.vehicle_year) || lead.vehicle_year
   lead.vehicle_make = snapshot.vehicle_make || lead.vehicle_make
   lead.vehicle_model = snapshot.vehicle_model || lead.vehicle_model
+  lead.email = snapshot.email || null
+  lead.address = snapshot.address || null
+  lead.company = snapshot.company || null
+  lead.mileage = snapshot.mileage ? Number(snapshot.mileage) : null
   if (snapshot.vin) lead.vin = snapshot.vin
   if (snapshot.license_plate) lead.license_plate = snapshot.license_plate
 
@@ -3487,32 +3645,42 @@ function mockSignInFiles(users: { team: string }[]) {
   return { all_teams: file('all teams'), teams: Object.fromEntries(teams.map((t) => [t, file(t)])) }
 }
 
-const MOCK_WORK_HEADINGS: Record<string, string[]> = {
-  date: ['date'],
-  team: ['team'],
-  phone: ['phone', 'phonenumber', 'phone#', 'mobile', 'cell'],
-  first_name: ['firstname', 'first'],
-  last_name: ['lastname', 'last', 'surname'],
-  vehicle_year: ['vehicleyear', 'year'],
-  vehicle_make: ['vehiclemake', 'make'],
-  vehicle_model: ['vehiclemodel', 'model'],
-  vin: ['vin'],
-  license_plate: ['licenseplate', 'plate'],
-  notes: ['notes', 'comments'],
-  fronter: ['fronter'],
-  fronter_outcome: ['fronteroutcome'],
-  closer: ['closer'],
-  closer_outcome: ['closeroutcome'],
-  policy_number: ['policynumber', 'policy#', 'policyno'],
-  total_payment: ['totalpayment', 'total'],
-  down_payment: ['downpayment', 'down'],
-  monthly_payment: ['monthlypayment', 'monthly'],
-  account_number: ['accountnumber'],
-  routing_number: ['routingnumber'],
-  expiry: ['expiry', 'expiration'],
+/** The template's own headings, as the API now takes them: no other names. */
+const MOCK_WORK_HEADINGS: Record<string, string> = {
+  date: 'Date',
+  team: 'Team',
+  phone: 'Phone',
+  first_name: 'First name',
+  last_name: 'Last name',
+  address: 'Address',
+  email: 'Email',
+  company: 'Company',
+  vehicle_year: 'Vehicle year',
+  vehicle_make: 'Vehicle make',
+  vehicle_model: 'Vehicle model',
+  mileage: 'Mileage',
+  vin: 'VIN',
+  license_plate: 'License plate',
+  notes: 'Notes',
+  fronter: 'Fronter',
+  fronter_outcome: 'Fronter outcome',
+  closer: 'Closer',
+  closer_outcome: 'Closer outcome',
+  policy_number: 'Policy number',
+  total_payment: 'Total payment',
+  down_payment: 'Down payment',
+  monthly_payment: 'Monthly payment',
+  plan_months: 'Plan (months)',
+  account_number: 'Account number',
+  routing_number: 'Routing number',
+  expiry: 'Expiry',
 }
 
-const MOCK_PAYMENT_FIELDS = ['policy_number', 'total_payment', 'down_payment', 'monthly_payment', 'account_number', 'routing_number', 'expiry']
+function mockHeadingKey(text: string) {
+  return text.toLowerCase().replace('(optional)', '').replace(/[\s*:]/g, '')
+}
+
+const MOCK_PAYMENT_FIELDS = ['policy_number', 'total_payment', 'down_payment', 'monthly_payment', 'plan_months', 'account_number', 'routing_number', 'expiry']
 const MOCK_FRONTER_SHORT: Record<string, string> = { transfer: 'transferred', xfer: 'transferred', cb: 'callback', callback: 'callback' }
 const MOCK_CLOSER_SHORT: Record<string, string> = { sold: 'sale', callback: 'callbackscheduled', cb: 'callbackscheduled', nq: 'notqualified', dnc: 'donotcall' }
 
@@ -3589,21 +3757,32 @@ async function mockAgentWorkCheck(file: File | undefined, order: 'mdy' | 'dmy') 
       ]
     : (await file.text()).replace(/^﻿/, '').split(/\r?\n/).filter((line) => line.trim())
   const rows = lines.map((line) => line.split(',').map((cell) => cell.trim().replace(/\s+/g, ' ')))
-  const headings = (rows[0] ?? []).map((cell) => cell.toLowerCase().replace('(optional)', '').replace(/[\s*:]/g, ''))
+  const headings = (rows[0] ?? []).map(mockHeadingKey)
   const col: Record<string, number> = {}
   const unused: string[] = []
   headings.forEach((heading, index) => {
-    const field = Object.keys(MOCK_WORK_HEADINGS).find((f) => MOCK_WORK_HEADINGS[f].includes(heading))
+    const field = Object.keys(MOCK_WORK_HEADINGS).find((f) => mockHeadingKey(MOCK_WORK_HEADINGS[f]) === heading)
     if (field) col[field] = index
     else if (heading) unused.push(rows[0][index])
   })
-  if (col.phone === undefined) {
-    return { problem: `No heading row with a Phone column was found. The first row has: ${rows[0]?.join(', ') || 'nothing'}. Download the template to see the headings.` }
+  // The template is strict: only its own headings, and Phone among them.
+  const missing = col.phone === undefined
+  if (missing && unused.length) {
+    return { problem: `This file does not match the current Agent Work template. Missing required column(s): Phone. Unexpected column(s): ${unused.join(', ')}. Download and use the latest Agent Work template.` }
+  }
+  if (missing) return { problem: 'Missing required template column(s): Phone. Download and use the latest Agent Work template.' }
+  if (unused.length) {
+    return { problem: `Unexpected column(s): ${unused.join(', ')}. Remove extra columns and use the current Agent Work template.` }
+  }
+  for (const [index, cells] of rows.slice(1).entries()) {
+    const stray = cells.findIndex((cell, at) => cell && !headings[at])
+    if (stray >= 0) {
+      return { problem: `Row ${index + 2} has data in column ${String.fromCharCode(65 + stray)}, which has no heading. Remove extra columns and use the current template.` }
+    }
   }
   const problems: { row: number; column: string | null; message: string }[] = []
   const notes: { row: number | null; message: string }[] = []
   if (excel) notes.push({ row: null, message: 'Read the sheet "Agent work". Skipped the sheets How to fill, Agents and Examples.' })
-  if (unused.length) notes.push({ row: null, message: `Not used: ${unused.join(', ')}` })
   const keys = new Map<string, number>()
   const days = new Map<string, number>()
   const calls: MockWorkCall[] = []
@@ -3781,8 +3960,11 @@ function mockScreenshotItem(shot: MockScreenshot) {
   }
 }
 
-/** What View Only may still send: its own session, and lookups that save nothing. */
-const VIEWER_MAY_POST = ['/auth/', '/realtime/', '/reporting/policy-lookup']
+/**
+ * What View Only may still send: its own session, lookups that save nothing, and a
+ * card's full numbers, which only adds the audit row a Super Admin's look adds.
+ */
+const VIEWER_MAY_POST = ['/auth/', '/realtime/', '/reporting/policy-lookup', '/cart/reveal']
 
 export const handlers = [
   // View Only changes nothing: the real API answers every write with 403, so
@@ -5239,6 +5421,37 @@ export const handlers = [
     return res(ctx.status(200), ctx.json({ period, start, end, timezone, agents }))
   }),
 
+  rest.get('/me/sales', (req, res, ctx) => {
+    const user = mockActor(req.headers.get('authorization'))
+    if (!user || !user.active) {
+      return res(
+        ctx.status(401),
+        ctx.json(authErrorBody('Could not validate credentials', 'auth.not_authenticated'))
+      )
+    }
+    if (!user.roles.includes('closer')) {
+      return res(
+        ctx.status(403),
+        ctx.json(authErrorBody('Insufficient role for this operation', 'auth.forbidden'))
+      )
+    }
+    const params = req.url.searchParams
+    const q = (params.get('q') ?? '').trim()
+    const status = params.get('policy_status')
+    const page = { limit: Number(params.get('limit') ?? 20), offset: Number(params.get('offset') ?? 0) }
+    const matched = mockCloserSaleHistory(user.id).filter(
+      (sale) => (!q || mockSaleMatches(sale, q)) && (!status || sale.policy_status === status)
+    )
+    return res(
+      ctx.status(200),
+      ctx.json({
+        items: matched.slice(page.offset, page.offset + page.limit),
+        total: matched.length,
+        ...page,
+      })
+    )
+  }),
+
   rest.get('/me/stats/sales', (req, res, ctx) => {
     const user = mockActor(req.headers.get('authorization'))
     if (!user || !user.active) {
@@ -5395,9 +5608,13 @@ export const handlers = [
               id: lead.id,
               first_name: lead.first_name ?? null,
               last_name: lead.last_name ?? null,
+              email: lead.email ?? null,
+              address: lead.address ?? null,
+              company: lead.company ?? null,
               vehicle_make: lead.vehicle_make ?? null,
               vehicle_year: lead.vehicle_year ?? null,
               vehicle_model: lead.vehicle_model ?? null,
+              mileage: lead.mileage ?? null,
               vin: lead.vin ?? null,
               license_plate: lead.license_plate ?? null,
               created_at: lead.created_at,
@@ -5430,6 +5647,7 @@ export const handlers = [
     const fields = {
       first_name: body.first_name!.trim(),
       last_name: body.last_name!.trim(),
+      ...mockLeadExtras(body),
       vehicle_make: body.vehicle_make!.trim(),
       vehicle_year: body.vehicle_year!,
       vehicle_model: body.vehicle_model!.trim(),
@@ -5756,6 +5974,7 @@ export const handlers = [
       ...existing,
       first_name: body.first_name!.trim(),
       last_name: body.last_name!.trim(),
+      ...mockLeadExtras(body),
       vehicle_make: body.vehicle_make!.trim(),
       vehicle_year: body.vehicle_year!,
       vehicle_model: body.vehicle_model!.trim(),
@@ -5767,9 +5986,13 @@ export const handlers = [
       const fields = [
         'first_name',
         'last_name',
+        'email',
+        'address',
+        'company',
         'vehicle_make',
         'vehicle_year',
         'vehicle_model',
+        'mileage',
         'vin',
         'license_plate',
       ] as const
@@ -5782,6 +6005,10 @@ export const handlers = [
         MOCK_LEAD_EDITS.set(leadId, {
           first_name: updated.first_name!,
           last_name: updated.last_name!,
+          email: updated.email ?? null,
+          address: updated.address ?? null,
+          company: updated.company ?? null,
+          mileage: updated.mileage ?? null,
           vehicle_make: updated.vehicle_make!,
           vehicle_year: updated.vehicle_year!,
           vehicle_model: updated.vehicle_model!,
@@ -6049,8 +6276,83 @@ export const handlers = [
       updated_at: now,
     }
     MOCK_TRANSFERS.set(transfer.id, transfer)
+    // As the API does, the closer it is pinned to hears about it.
+    if (pinnedId) {
+      // The mock calls carry no lead details, so a sample one stands in.
+      const item = mockTransferNotification(
+        pinnedId,
+        transfer,
+        'Jordan Lee',
+        '+13235550100',
+        Date.now(),
+        false
+      )
+      MOCK_NOTIFICATIONS.set(pinnedId, [item, ...mockNotificationsOf(pinnedId)])
+    }
 
     return res(ctx.status(201), ctx.json(transfer))
+  }),
+
+  rest.get('/notifications', (req, res, ctx) => {
+    const user = mockActor(req.headers.get('authorization'))
+    if (!user) {
+      return res(ctx.status(401), ctx.json(authErrorBody('Could not validate credentials', 'auth.not_authenticated')))
+    }
+    const params = req.url.searchParams
+    const all = mockNotificationsOf(user.id)
+    const list = params.get('unread_only') === 'true' ? all.filter((item) => !item.read_at) : all
+    const limit = Number(params.get('limit') ?? 20)
+    const offset = Number(params.get('offset') ?? 0)
+    return res(
+      ctx.json({
+        items: list.slice(offset, offset + limit),
+        total: list.length,
+        unread_count: mockUnread(all),
+        limit,
+        offset,
+      })
+    )
+  }),
+
+  rest.get('/notifications/unread-count', (req, res, ctx) => {
+    const user = mockActor(req.headers.get('authorization'))
+    if (!user) {
+      return res(ctx.status(401), ctx.json(authErrorBody('Could not validate credentials', 'auth.not_authenticated')))
+    }
+    return res(ctx.json({ unread_count: mockUnread(mockNotificationsOf(user.id)) }))
+  }),
+
+  rest.post('/notifications/read-all', (req, res, ctx) => {
+    const user = mockActor(req.headers.get('authorization'))
+    if (!user) {
+      return res(ctx.status(401), ctx.json(authErrorBody('Could not validate credentials', 'auth.not_authenticated')))
+    }
+    const list = mockNotificationsOf(user.id)
+    const at = new Date().toISOString()
+    const updated = mockUnread(list)
+    MOCK_NOTIFICATIONS.set(
+      user.id,
+      list.map((item) => (item.read_at ? item : { ...item, read_at: at, is_read: true }))
+    )
+    return res(ctx.json({ updated, unread_count: 0 }))
+  }),
+
+  rest.post('/notifications/:notificationId/read', (req, res, ctx) => {
+    const user = mockActor(req.headers.get('authorization'))
+    if (!user) {
+      return res(ctx.status(401), ctx.json(authErrorBody('Could not validate credentials', 'auth.not_authenticated')))
+    }
+    const list = mockNotificationsOf(user.id)
+    const found = list.find((item) => item.id === req.params.notificationId)
+    if (!found) {
+      return res(ctx.status(404), ctx.json(authErrorBody('notification not found', 'notification.not_found')))
+    }
+    const read = found.read_at ? found : { ...found, read_at: new Date().toISOString(), is_read: true }
+    MOCK_NOTIFICATIONS.set(
+      user.id,
+      list.map((item) => (item.id === found.id ? read : item))
+    )
+    return res(ctx.json(read))
   }),
 
   // Closer queue Accept (or workspace open fallback) claims a pending offer.
@@ -6243,6 +6545,7 @@ export const handlers = [
         total_payment: String(body.total_payment ?? ''),
         down_payment: String(body.down_payment ?? ''),
         monthly_payment: String(body.monthly_payment ?? ''),
+        plan_months: body.plan_months != null ? String(body.plan_months) : '',
       },
       { saved: Boolean(before) }
     )
@@ -6290,6 +6593,8 @@ export const handlers = [
       total_payment: Number(body.total_payment).toFixed(2),
       down_payment: Number(body.down_payment).toFixed(2),
       monthly_payment: Number(body.monthly_payment).toFixed(2),
+      // Left out keeps the saved plan, as in the API; null clears it.
+      plan_months: 'plan_months' in body ? (body.plan_months ?? null) : (before?.plan_months ?? null),
       saved_by_user_id: actor.id,
       updated_at: new Date().toISOString(),
     }
@@ -6504,6 +6809,7 @@ export const handlers = [
     Object.assign(lead, {
       first_name: body.first_name,
       last_name: body.last_name,
+      ...mockLeadExtras(body),
       vehicle_make: body.vehicle_make,
       vehicle_year: body.vehicle_year,
       vehicle_model: body.vehicle_model,

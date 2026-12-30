@@ -4,7 +4,9 @@ import { useState } from 'react'
 import { AgentWorkUploadTab } from '@/components/dataUpload/AgentWorkUploadTab'
 import { PastUploadsTab } from '@/components/dataUpload/PastUploadsTab'
 import { UsersUploadTab } from '@/components/dataUpload/UsersUploadTab'
+import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
 import { PageShell } from '@/components/ui/PageShell'
+import { isReadOnly } from '@/lib/auth'
 
 type Tab = 'users' | 'work' | 'past'
 
@@ -14,8 +16,23 @@ const TABS: readonly { value: Tab; label: string }[] = [
   { value: 'past', label: 'Past uploads' },
 ]
 
-/** A Super Admin brings in staff, and the work their agents already did. */
+/** A Super Admin brings in staff, and the work their agents already did. View Only sees what came in. */
 export function DataUploadScreen() {
+  const { user } = useCurrentUser()
+  if (user && isReadOnly(user.roles)) {
+    return (
+      <PageShell title="Data upload">
+        <p className="-mt-2 mb-4 text-sm text-slate">
+          What has been brought into the CRM: staff, and the work fronters and closers had already done.
+        </p>
+        <PastUploadsTab readOnly />
+      </PageShell>
+    )
+  }
+  return <UploadTabs />
+}
+
+function UploadTabs() {
   const [tab, setTab] = useState<Tab>('users')
   const [uploads, setUploads] = useState(0)
   return (

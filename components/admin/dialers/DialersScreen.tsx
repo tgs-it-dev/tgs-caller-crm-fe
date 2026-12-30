@@ -6,10 +6,12 @@ import { DialerDialog } from '@/components/admin/dialers/DialerDialog'
 import { TroubleText } from '@/components/admin/dialers/parts'
 import { UnlinkedPanel } from '@/components/admin/dialers/UnlinkedPanel'
 import { Notice } from '@/components/admin/vicidial/parts'
+import { useCurrentUser } from '@/components/auth/CurrentUserProvider'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { DataTable } from '@/components/ui/DataTable'
 import { PageShell } from '@/components/ui/PageShell'
+import { isReadOnly } from '@/lib/auth'
 import {
   dialerRefusal,
   listDialers,
@@ -40,8 +42,10 @@ const isWaiting = ({ connection }: DialerItem) => connection === 'failing' || co
 
 const EVERYONE: AgentFilters = { dialerId: '', teamId: '', linked: '', search: '', offset: 0 }
 
-/** The client's dialers, and whose dialer user ID is whose. Super Admin only. */
+/** The client's dialers, and whose dialer user ID is whose. Set up by a Super Admin; View Only reads it. */
 export function DialersScreen() {
+  const { user } = useCurrentUser()
+  const readOnly = Boolean(user && isReadOnly(user.roles))
   const [dialers, setDialers] = useState<DialerList | null>(null)
   const [unlinked, setUnlinked] = useState<UnlinkedId[]>([])
   const [users, setUsers] = useState<User[]>([])
@@ -102,11 +106,13 @@ export function DialersScreen() {
     <PageShell
       title="Dialers"
       actions={
-        <div className="w-[130px]">
-          <Button size="small" onClick={() => setEditing(null)} disabled={!dialers}>
-            Add dialer
-          </Button>
-        </div>
+        readOnly ? undefined : (
+          <div className="w-[130px]">
+            <Button size="small" onClick={() => setEditing(null)} disabled={!dialers}>
+              Add dialer
+            </Button>
+          </div>
+        )
       }
     >
       <div className="space-y-5">
@@ -127,7 +133,9 @@ export function DialersScreen() {
               ariaLabel="The dialers"
               rows={dialers.items}
               getRowId={(dialer) => dialer.id}
-              emptyMessage="No dialers yet. Add the first one to bring its calls in."
+              emptyMessage={
+                readOnly ? 'No dialers yet.' : 'No dialers yet. Add the first one to bring its calls in.'
+              }
               paginate={false}
               minWidth="max-content"
               columns={[
@@ -166,28 +174,37 @@ export function DialersScreen() {
                     </button>
                   ),
                 },
-                {
-                  id: 'edit',
-                  header: '',
-                  align: 'right',
-                  render: (dialer) => (
-                    <button
-                      type="button"
-                      aria-label={`Edit ${dialer.name}`}
-                      onClick={() => setEditing(dialer)}
-                      className="font-semibold text-ink underline"
-                    >
-                      Edit
-                    </button>
-                  ),
-                },
+                ...(readOnly
+                  ? []
+                  : [
+                      {
+                        id: 'edit',
+                        header: '',
+                        align: 'right' as const,
+                        render: (dialer: DialerItem) => (
+                          <button
+                            type="button"
+                            aria-label={`Edit ${dialer.name}`}
+                            onClick={() => setEditing(dialer)}
+                            className="font-semibold text-ink underline"
+                          >
+                            Edit
+                          </button>
+                        ),
+                      },
+                    ]),
               ]}
             />
 
             {dialers.items
               .filter(({ connection }) => connection === 'failing')
               .map((dialer) => (
-                <FailingDialer key={dialer.id} dialer={dialer} serverIp={dialers.server_ip} />
+                <FailingDialer
+                  key={dialer.id}
+                  dialer={dialer}
+                  serverIp={dialers.server_ip}
+                  readOnly={readOnly}
+                />
               ))}
 
             {dialers.items
@@ -199,7 +216,9 @@ export function DialersScreen() {
                 </Notice>
               ))}
 
-            {unlinked.length > 0 && <UnlinkedPanel ids={unlinked} users={users} onChanged={refresh} />}
+            {unlinked.length > 0 && (
+              <UnlinkedPanel ids={unlinked} users={users} onChanged={refresh} readOnly={readOnly} />
+            )}
 
             <AgentsPanel
               dialers={dialers.items}
@@ -209,12 +228,13 @@ export function DialersScreen() {
               reload={reload}
               onFilters={setFilters}
               onSaved={refresh}
+              readOnly={readOnly}
             />
           </>
         )}
       </div>
 
-      {editing !== undefined && dialers && (
+      {!readOnly && editing !== undefined && dialers && (
         <DialerDialog
           dialer={editing}
           serverIp={dialers.server_ip}
@@ -229,8 +249,19 @@ export function DialersScreen() {
   )
 }
 
-/** A dialer whose last sync failed: what is wrong, what to do, and a way to see if it worked. */
-function FailingDialer({ dialer, serverIp }: { dialer: DialerItem; serverIp: string | null }) {
+/**
+ * A dialer whose last sync failed: what is wrong, what to do, and a way to see if it worked.
+ * Testing sends the dialer's details to the API, so View Only only reads what is wrong.
+ */
+function FailingDialer({
+  dialer,
+  serverIp,
+  readOnly,
+}: {
+  dialer: DialerItem
+  serverIp: string | null
+  readOnly: boolean
+}) {
   const [busy, setBusy] = useState(false)
   // The last test here, and why it failed; until there is one, the last sync's reason stands.
   const [tested, setTested] = useState<{ ok: boolean; code: string | null } | null>(null)
@@ -269,17 +300,19 @@ function FailingDialer({ dialer, serverIp }: { dialer: DialerItem; serverIp: str
   return (
     <Notice tone="error" title={`${dialer.name} is not connected.`}>
       <TroubleText code={tested?.code ?? dialer.error_code} serverIp={serverIp} />
-      <p className="mt-2 flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => void test()}
-          disabled={busy}
-          className="font-semibold text-ink underline disabled:text-slate"
-        >
-          {busy ? 'Testing…' : 'Test again'}
-        </button>
-        {tested && !busy && <span>Still not working.</span>}
-      </p>
+      {!readOnly && (
+        <p className="mt-2 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void test()}
+            disabled={busy}
+            className="font-semibold text-ink underline disabled:text-slate"
+          >
+            {busy ? 'Testing…' : 'Test again'}
+          </button>
+          {tested && !busy && <span>Still not working.</span>}
+        </p>
+      )}
       {problem && <p className="mt-1">{problem}</p>}
     </Notice>
   )

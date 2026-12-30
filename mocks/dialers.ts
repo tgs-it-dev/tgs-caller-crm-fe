@@ -186,7 +186,9 @@ export function dialerHandlers(ctx: Context) {
         ? 'stats.vicidial.transport_error'
         : base_url.includes('denied')
           ? 'stats.vicidial.auth_failed'
-          : null
+          : base_url.includes('nolist')
+            ? 'stats.vicidial.permission_denied'
+            : null
       return res(
         c.delay(600),
         c.json({
@@ -195,6 +197,8 @@ export function dialerHandlers(ctx: Context) {
           version: error_code ? null : '2.14-205',
           timezone_differs: false,
           campaigns: error_code ? [] : ['1001', '1002'],
+          // An address with "standard" stands for a dialer whose stats leave out the group type.
+          inferred_ingroups: !error_code && base_url.includes('standard') ? ['localtransfer', 'sales'] : [],
           ingroups: error_code
             ? []
             : [

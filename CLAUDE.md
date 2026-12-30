@@ -130,18 +130,28 @@ changes nothing. It is for people who need to look, not work. It lands on `/admi
 - **The backend has to know the role.** `Role` in `lib/auth.ts` adds `'viewer'` to
   the generated union until the backend ships it and `npm run gen:api-client` is run;
   then drop the `| 'viewer'`. Until then the API answers a viewer's calls with 403.
-  The API must refuse every write for it (the FE only hides controls) and send it the
-  Super Admin's reads. Never give it `POST /interactions/{id}/cart/reveal`: View Only
-  sees cards masked.
+  The API refuses every write for it (the FE only hides controls) and sends it every
+  Super Admin read. It may still send its own session's requests, the policy lookup
+  and `POST /interactions/{id}/cart/reveal`: View Only sees a card's full numbers,
+  logged like a Super Admin's look.
 - **Gates:** `roleSatisfies` lets `viewer` through any `administrator` or `super_admin`
   gate that is not `exact`. Pages with an `exact` list name it (QA oversight, admin
-  Retention). Not for it: Data upload, Screenshots, Dialers, Leads, Upload (Retention).
-- **Nav:** `VIEWER_NAV` is the dashboard plus the Super Admin's list minus
-  `NOT_FOR_VIEWERS`.
+  Retention, Data upload, Screenshots, Dialers). Not for it: Leads and Upload
+  (Retention), which only add.
+- **Read-only screens:** Dialers shows every dialer, the agents with their dialer and
+  ID as text, Download list and the IDs that belong to nobody, without Add, Edit, Test
+  again, Upload list, Link or Ignore. Data upload is Past uploads alone, without New
+  passwords or Undo. Screenshots is the Super Admin's list as it is.
+- **Nav:** `VIEWER_NAV` is the dashboard plus the Super Admin's whole list. Dialers'
+  item drops its `stats.vicidial.config` permission there, since View Only reads the
+  page without holding it.
+- **Permissions stay the view one.** The API gives View Only every permission, but
+  refuses its writes first; here it holds only `stats.vicidial.view`, so Sync now,
+  the Dialers page's controls and the Users form's Dialer section stay hidden.
 - **Two helpers:** `seesEverything(roles)` (Super Admin or viewer) decides what is
-  *shown* (every team, amounts, Open lead); `isReadOnly(roles)` decides what is
-  *hidden* (Add and Edit on Users, Teams, Campaigns; targets; lead edits; Retention
-  status; Paid uploads' Undo). Mark as Paid, card decisions and QA moves already keyed
+  *shown* (every team, amounts, Open lead, a card's full numbers); `isReadOnly(roles)`
+  decides what is *hidden* (Add and Edit on Users, Teams, Campaigns; targets; lead
+  edits; Retention status; Paid uploads' Undo; the Dialers and Data upload controls). Mark as Paid, card decisions and QA moves already keyed
   on `super_admin` or the QA roles, so a viewer never has them.
 - **Made by a Super Admin** on Users: "View Only" is one more role checkbox, company
   wide like QA, so it has no team and stands alone.
@@ -189,6 +199,12 @@ The administrator dashboard (`/admin`) is fed by `lib/liveStatus.ts`:
 `watchLiveStatus()` reads `GET /reporting/live`, then follows the
 `/realtime/ws` socket, which pushes the whole snapshot every 15 seconds.
 
+The socket itself is `followSocket()` in `lib/realtimeSocket.ts`, shared with
+the bell: tickets, reconnects, the silence limit and the MSW poll live there once.
+A tab holds one socket however many follow it: it carries every channel the user
+may hear, each caller reads only its own frames, and it closes when the last one
+stops.
+
 - The socket authenticates with a ticket from `POST /realtime/ticket`, and a
   ticket works once — mint a new one for every connection, reconnects included.
 - The socket doesn't replay, so re-read the snapshot after every connect.
@@ -203,6 +219,34 @@ The administrator dashboard (`/admin`) is fed by `lib/liveStatus.ts`:
 - Times show in the user's own zone, with its abbreviation. The counters read
   `funnel_today_by_timezone`, which carries today in every zone a user can
   choose, so one push gives each viewer their own day.
+
+## Notifications
+
+The bell, in the sidebar's bottom section on every desk (`NotificationBell`,
+through `lib/notifications.ts` and `/notifications`). Only closers get
+notifications so far; everyone else finds the panel empty.
+
+- **One kind so far:** `transfer.offered`, sent when a fronter names this closer.
+  Its row says "<fronter> sent you a transfer" with the lead's name and phone, from
+  the payload; any other kind shows its own title and body. No transfer status is
+  shown. Opening one marks it read and goes to the Queue (`NOTIFICATION_HREF`, one
+  entry per type).
+- **The panel slides out over the page,** beside the sidebar on a wide screen and
+  over everything on a narrow one. The page keeps its width behind it, dimmed. It
+  is MUI's `Drawer` with `disableEnforceFocus`, so the sidebar stays usable; it
+  closes on Escape, a click on the page, opening a notification or a new page.
+- **Unread first.** It opens on Unread (`unread_only=true`), with All beside it.
+  Both group by day in the user's zone (Today, Yesterday, then the date) and load
+  20 more as the list is scrolled to its end.
+- **Live from the socket.** The server pushes `notification.created`,
+  `notification.read` and `notifications.read_all` on the user's own channel, so
+  another tab's reads follow. The first page is read again after every connect,
+  since the socket doesn't replay. Under MSW it polls every 15 seconds.
+- **The count** caps at 99+, with no badge at zero; collapsed, it is a dot.
+- **A toast** names a new transfer with Open queue, except on the Queue, where it
+  is already in front of the closer.
+- **Mocks** seed three for each closer, two unread, and a transfer saved in mock
+  mode adds one for its closer.
 
 ## Fronter desk
 
@@ -236,6 +280,15 @@ through `searchLeads()` in `lib/leads.ts`.
   reply is drawn, so a slow one can't replace it. The table reloads every 30
   seconds: each load is a full query on a busy team.
 - **The table is titled Callbacks,** so it never repeats the page's own "Leads".
+- **The lead form** (`LeadCreateForm`) is name, phone, vehicle and VIN or plate,
+  plus Email, Address, Company and Mileage, which are optional and live on the
+  lead. Every lead form shares it (New lead, Edit, Own Sale, the closer's Edit
+  details, the Team Admin's and the Super Admin's), so the fronter and the closer
+  edit the same values. The optional four are always sent: the form opens filled
+  from the lead, and a blank one goes as `null`, which clears it. Mileage takes
+  "45,000" and goes as a whole number. The server copies them into the call's
+  form, so a transfer sends nothing extra. Blank, they are left out of every view
+  rather than drawn as a dash.
 - **Opening a lead creates nothing.** `LeadEditDialog` asks for a call through
   `openLeadCall()` (`POST /leads/{id}/calls`) only when a save records a
   disposition or a transfer. The backend answers with the lead's latest call
@@ -301,6 +354,10 @@ does. The code, the API and the database keep `cart`.
   **Edit card** button. In the form, a saved number shows as its placeholder
   (`•••• 4242`); left blank it is kept (the request leaves it out), and typing
   replaces it. The CVV is checked by the API and discarded.
+- **Plan (months)** is optional, whole months from 1 to 120, after the amounts.
+  Unlike the numbers it comes back, so the form opens with it and a blank sends
+  `null`, which clears it. It stays editable while a card edit request locks the
+  card, like the amounts. `planOf` writes it as "24 months".
 - **Money goes as strings** (`"1800.00"`), formatted on blur and shown through
   `formatMoney`. `CURRENCY` in `lib/format.ts` is the one place the currency is
   set: the API stores amounts without one.
@@ -480,7 +537,7 @@ page.
   answers, through the same `snapshotExtras()` and `snapshotValue()` as the
   interaction screen's Qualification panel, minus the lead's own fields
   (`ON_THE_LEAD`), which the form also carries.
-- **A cart is masked, and a Super Admin can ask to see its full numbers.** Show
+- **A cart is masked, and a Super Admin or View Only can ask to see its full numbers.** Show
   full numbers calls `POST /interactions/{id}/cart/reveal` through
   `revealCartNumbers()` in `lib/cart.ts`, which the API records in the audit
   trail every time, so it is asked only on a click and never on load. The numbers
@@ -584,6 +641,11 @@ in `components/stats/`.
   Cancelled policies with policy number, status, paid month, QA score and QA
   notes, and no amounts. Today's outcomes (`GET /me/stats/today`) show under them
   on the current day only.
+- **A closer can search every sale they made** (`AgentSalesTable searchable`, `GET /me/sales`)
+  from the box at the top right of their Policies: name, phone, policy number, VIN, plate
+  or vehicle, whatever the period. Typing swaps the period's policies for the matches,
+  with a status filter, and clearing the box brings the list back as it was. The table
+  never remounts, so the box keeps its focus. Read only, no amounts.
 - **Agent stats** (`/admin/agent-stats`, `components/admin/AgentStatsScreen.tsx`)
   is for Team Admins and Super Admins (`RequireRole role="administrator"`).
   Filters: Team (Super Admin only), Agent, Fronters or Closers, and the period,
@@ -677,7 +739,7 @@ has several dialers, set up on the Dialers page; their figures come combined.
 
 ## Dialers
 
-`/admin/dialers` (`stats.vicidial.config`, a Super Admin's) sets up the VICIdial
+`/admin/dialers` (`stats.vicidial.config`, a Super Admin's; View Only reads it) sets up the VICIdial
 servers the stats come from, and whose dialer user ID is whose, through
 `lib/dialers.ts`. One agent has one dialer and one ID on it.
 
@@ -688,6 +750,10 @@ servers the stats come from, and whose dialer user ID is whose, through
   (the waiting lines transferred calls go to) and the sale and transfer codes. A new
   address needs the password again, and a warning, since a different dialer under an
   old one's name would mix their calls.
+- **Queues a dialer only implies.** Some dialers' stats don't say which groups are
+  queues, so the API takes every group missing from the dialer's campaign list as a
+  queue and names them in `inferred_ingroups`. The dialog lists them under Closer
+  queues, since a fronter campaign the API user can't see would be among them.
 - **One that can't be reached** says what to do (`dialerTrouble`), with our server's
   address to copy into the dialer's firewall list, and Test again, which only tests.
   Until every dialer is connected the page looks again every 15 seconds.
@@ -708,8 +774,9 @@ servers the stats come from, and whose dialer user ID is whose, through
   The upload shows every change first, and saves none while there is a problem.
 - **The Users form's Dialer section** (`useDialerLink`) sends `dialer_link` with the
   rest, only when it changed, and a first link can count calls from a day.
-- **Mocks** are `mocks/dialers.ts`: Test connection fails for an address with "down"
-  or "denied" in it, and the upload answers with a sample.
+- **Mocks** are `mocks/dialers.ts`: Test connection fails for an address with "down",
+  "denied" or "nolist" (no campaign list allowed) in it, one with "standard" implies
+  its queues, and the upload answers with a sample.
 
 ## Exceptions and interaction detail
 
@@ -877,7 +944,7 @@ sold call is a QA item, through `lib/qa.ts` (`/qa/items`, `/qa/summary`,
     finds the call recording, then this sale's own cart, masked (`CartCard`
     from `LeadDetailScreen`, with a `title` and a `before` row), or "No cart was
     saved for this sale". The API sends QA nothing else from the lead, and only
-    a Super Admin gets "Show full numbers";
+    a Super Admin and View Only get "Show full numbers";
   - on the right, a panel that stays in view, with one job per person. The
     assigned agent gets "Your review": a 0 to 100 slider that starts unscored
     (a hollow thumb and "Not scored yet", so nothing closes on a default),
@@ -999,7 +1066,7 @@ take their link base, so both desks share them.
 
 ## Data upload
 
-`/admin/data-upload` (Super Admin only) brings a client's staff, and the work
+`/admin/data-upload` (Super Admin; View Only sees Past uploads) brings a client's staff, and the work
 their fronters and closers already did, into the CRM through `lib/dataImports.ts`.
 `DataUploadScreen` has three tabs; the two upload tabs stay mounted, so switching
 never loses a checked file or a sign-in list.
@@ -1021,6 +1088,10 @@ never loses a checked file or a sign-in list.
   them. A row with a Closer and no Fronter is that closer's Own Sale, unless the
   same closer has an open Callback Scheduled on the lead, which it then continues.
   Days are date-only strings: format them with `formatDay`, not `formatDate`.
+  The headings must be the template's own: unused optional columns may be left
+  out, but any other heading, or data under no heading, refuses the file. Address,
+  Email, Company and Mileage fill a lead's empty fields only; Plan (months) goes on
+  the card.
 - **Past uploads** (`PastUploadsTab`): New passwords on a users upload, for those
   who haven't chosen their own yet. Undo on an agent work upload; the API refuses
   it (409 `data_import.in_use`) once anyone has worked on what it added, or a later
@@ -1158,7 +1229,7 @@ email; everyone signs in by username. The first two are one component,
 - **A plain Print Screen can't be beaten:** Windows takes the image before the
   page hears the key. Its release calls `POST /auth/me/screenshots` with the page,
   and the agent sees "Screenshot recorded".
-- **The Super Admin reads the log** on Screenshots (`/admin/screenshots`,
+- **The Super Admin, and View Only, read the log** on Screenshots (`/admin/screenshots`,
   `components/admin/ScreenshotsScreen.tsx`, `GET /auth/screenshots`): who, their
   team and role, when, and the page. A workspace page links to the call through
   "View call details", built from the call id alone, never from the reported path.

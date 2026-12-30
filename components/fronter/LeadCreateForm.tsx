@@ -10,12 +10,19 @@ import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import type { DispositionResponse } from '@/lib/dispositions'
 import {
+  LEAD_ADDRESS_MAX,
+  LEAD_COMPANY_MAX,
+  LEAD_EMAIL_MAX,
   LEAD_FIELD_MAX,
   LEAD_NAME_MAX,
   LEAD_PHONE_MAX,
   LEAD_PHONE_MIN,
+  MILEAGE_MAX,
+  MILEAGE_MIN,
   VEHICLE_YEAR_MAX,
   VEHICLE_YEAR_MIN,
+  isLeadEmail,
+  mileageOf,
   type LeadResponse,
   type LeadUpdate,
   type NewLead,
@@ -64,9 +71,15 @@ export type LeadCreateFormValues = {
   first_name: string
   last_name: string
   phone_no: string
+  /** Optional, like address, company and mileage: blank is sent as null. */
+  email: string
+  address: string
+  company: string
   vehicle_make: string
   vehicle_year: string
   vehicle_model: string
+  /** As typed, commas allowed; sent as a whole number. */
+  mileage: string
   /** Which identity field the agent is filling — the other is sent as null. */
   identity_kind: LeadIdentityKind
   vin: string
@@ -79,9 +92,13 @@ export const EMPTY_LEAD_CREATE_FORM: LeadCreateFormValues = {
   first_name: '',
   last_name: '',
   phone_no: '',
+  email: '',
+  address: '',
+  company: '',
   vehicle_make: '',
   vehicle_year: '',
   vehicle_model: '',
+  mileage: '',
   identity_kind: 'vin',
   vin: '',
   license_plate: '',
@@ -103,6 +120,20 @@ export function validateLeadCreateForm(
     else if (phone.length < LEAD_PHONE_MIN || phone.length > LEAD_PHONE_MAX) {
       found.phone_no = `Enter a phone number between ${LEAD_PHONE_MIN} and ${LEAD_PHONE_MAX} characters.`
     }
+  }
+
+  const email = values.email.trim()
+  if (email && (email.length > LEAD_EMAIL_MAX || !isLeadEmail(email))) {
+    found.email = 'Enter an email such as name@example.com.'
+  }
+  if (values.address.trim().length > LEAD_ADDRESS_MAX) {
+    found.address = `Keep the address to ${LEAD_ADDRESS_MAX} characters.`
+  }
+  if (values.company.trim().length > LEAD_COMPANY_MAX) {
+    found.company = `Keep the company to ${LEAD_COMPANY_MAX} characters.`
+  }
+  if (values.mileage.trim() && mileageOf(values.mileage) === null) {
+    found.mileage = `Enter a whole number from ${MILEAGE_MIN} to ${MILEAGE_MAX.toLocaleString('en-US')}.`
   }
 
   if (!values.vehicle_make.trim()) found.vehicle_make = 'Enter the vehicle make.'
@@ -137,11 +168,27 @@ function identityPayload(values: LeadCreateFormValues): Pick<NewLead, 'vin' | 'l
   return { vin: null, license_plate: values.license_plate.trim() }
 }
 
+/**
+ * The optional lead fields, always sent: the form opens filled from the lead, so
+ * an untouched one goes back as it was and a cleared one, as null, clears it.
+ */
+function extrasPayload(
+  values: LeadCreateFormValues
+): Pick<NewLead, 'email' | 'address' | 'company' | 'mileage'> {
+  return {
+    email: values.email.trim().toLowerCase() || null,
+    address: values.address.trim() || null,
+    company: values.company.trim() || null,
+    mileage: mileageOf(values.mileage),
+  }
+}
+
 export function leadCreatePayload(values: LeadCreateFormValues): NewLead {
   return {
     first_name: values.first_name.trim(),
     last_name: values.last_name.trim(),
     phone_no: values.phone_no.trim(),
+    ...extrasPayload(values),
     vehicle_make: values.vehicle_make.trim(),
     vehicle_year: Number(values.vehicle_year.trim()),
     vehicle_model: values.vehicle_model.trim(),
@@ -154,6 +201,7 @@ export function leadUpdatePayload(values: LeadCreateFormValues): LeadUpdate {
   return {
     first_name: values.first_name.trim(),
     last_name: values.last_name.trim(),
+    ...extrasPayload(values),
     vehicle_make: values.vehicle_make.trim(),
     vehicle_year: Number(values.vehicle_year.trim()),
     vehicle_model: values.vehicle_model.trim(),
@@ -168,9 +216,13 @@ export function leadFormValuesFromLead(
     | 'first_name'
     | 'last_name'
     | 'phone_no'
+    | 'email'
+    | 'address'
+    | 'company'
     | 'vehicle_make'
     | 'vehicle_year'
     | 'vehicle_model'
+    | 'mileage'
     | 'vin'
     | 'license_plate'
   >
@@ -181,9 +233,13 @@ export function leadFormValuesFromLead(
     first_name: lead.first_name ?? '',
     last_name: lead.last_name ?? '',
     phone_no: lead.phone_no,
+    email: lead.email ?? '',
+    address: lead.address ?? '',
+    company: lead.company ?? '',
     vehicle_make: lead.vehicle_make ?? '',
     vehicle_year: lead.vehicle_year != null ? String(lead.vehicle_year) : '',
     vehicle_model: lead.vehicle_model ?? '',
+    mileage: lead.mileage != null ? String(lead.mileage) : '',
     // Prefer VIN when both exist; plate-only rows open on plate.
     identity_kind: vin.trim() ? 'vin' : plate.trim() ? 'license_plate' : 'vin',
     vin,
@@ -279,6 +335,31 @@ export function LeadCreateForm({
           maxLength={LEAD_PHONE_MAX}
           disabled={phoneLocked}
         />
+        <Input
+          label="Email (optional)"
+          type="email"
+          value={values.email}
+          onChange={(e) => onChange({ email: e.target.value })}
+          error={Boolean(problems.email)}
+          helperText={problems.email}
+          maxLength={LEAD_EMAIL_MAX}
+        />
+        <Input
+          label="Address (optional)"
+          value={values.address}
+          onChange={(e) => onChange({ address: e.target.value })}
+          error={Boolean(problems.address)}
+          helperText={problems.address}
+          maxLength={LEAD_ADDRESS_MAX}
+        />
+        <Input
+          label="Company (optional)"
+          value={values.company}
+          onChange={(e) => onChange({ company: e.target.value })}
+          error={Boolean(problems.company)}
+          helperText={problems.company}
+          maxLength={LEAD_COMPANY_MAX}
+        />
       </Section>
 
       <Section title="Vehicle">
@@ -323,6 +404,18 @@ export function LeadCreateForm({
             helperText={problems.vehicle_year}
             min={VEHICLE_YEAR_MIN}
             max={VEHICLE_YEAR_MAX}
+          />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Input
+            label="Mileage (optional)"
+            inputMode="numeric"
+            value={values.mileage}
+            onChange={(e) => onChange({ mileage: e.target.value })}
+            error={Boolean(problems.mileage)}
+            helperText={problems.mileage}
+            placeholder="45,000"
+            maxLength={9}
           />
         </div>
       </Section>

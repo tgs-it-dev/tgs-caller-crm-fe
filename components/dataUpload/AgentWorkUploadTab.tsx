@@ -30,7 +30,13 @@ const COLUMN_HELP: readonly [string, string, string][] = [
   ['Date', 'When an agent is named', 'The day it was worked: an Excel date or 2026-11-03. No time.'],
   ['Team', 'Lead-only rows', 'Usually empty: it comes from the agent.'],
   ['Phone', 'Yes', 'Any format: (212) 555-0100, 212.555.0100, +1 212 555 0100.'],
-  ['First name to Notes', 'No', 'The lead and form details: names, vehicle, VIN, plate, notes.'],
+  ['First name, Last name', 'No', 'The lead’s names.'],
+  ['Address', 'No', 'The street address, up to 500 characters.'],
+  ['Email', 'No', 'Such as name@example.com.'],
+  ['Company', 'No', 'The customer’s company, up to 120 characters.'],
+  ['Vehicle year, make, model', 'No', 'Such as 2019, Toyota, Camry.'],
+  ['Mileage', 'No', 'The odometer as a whole number, such as 45,000.'],
+  ['VIN, License plate, Notes', 'No', 'The 17-character VIN, the plate as written, anything the fronter noted.'],
   ['Fronter, Fronter outcome', 'Together', 'Callback or Transferred.'],
   [
     'Closer, Closer outcome',
@@ -42,6 +48,7 @@ const COLUMN_HELP: readonly [string, string, string][] = [
     'On a Sale',
     'Policy number, the three amounts and the account number; routing and expiry optional. Only on a Sale or a Callback Scheduled.',
   ],
+  ['Plan (months)', 'No', 'The plan length in whole months, 1 to 120, on a Sale or a Callback Scheduled.'],
 ]
 
 const TH = 'px-3 py-2.5 text-left text-xs font-medium text-body-text whitespace-nowrap'
@@ -286,6 +293,10 @@ export function AgentWorkUploadTab({ onUploaded }: { onUploaded: () => void }) {
         </p>
         <details className="mt-4 rounded-lg border-hairline border-light-grey">
           <summary className="cursor-pointer px-4 py-2.5 text-sm font-medium text-navy">What goes in each column</summary>
+          <p className="border-t-hairline border-light-grey px-4 py-2.5 text-sm text-body-text">
+            Keep the template&apos;s headings exactly as they are. Columns you don&apos;t use can be
+            left out, but no other columns may be added.
+          </p>
           <div className="overflow-x-auto border-t-hairline border-light-grey">
             <table className="w-full border-collapse">
               <thead>
