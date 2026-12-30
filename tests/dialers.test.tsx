@@ -381,7 +381,7 @@ describe('the dialer dialog', () => {
 
     fireEvent.click(button('Test connection'))
     await screen.findByText('It works.')
-    expect(screen.getByText(/not on its campaign list: transfers\./)).toBeTruthy()
+    expect(screen.getByText(/not on the dialer's campaign list: transfers\./)).toBeTruthy()
   })
 
   it('never shows the saved password, keeps it unless replaced, and needs it for a new address', async () => {
