@@ -135,6 +135,11 @@ export function dialerTrouble(code: string | null): { problem: string; fix: stri
         problem: 'The dialer refused to show its reports.',
         fix: 'In VICIdial, give this user "View Reports" and API access.',
       }
+    case 'stats.vicidial.permission_denied':
+      return {
+        problem: 'The dialer does not let this user list its campaigns.',
+        fix: 'In VICIdial, allow campaigns_list in the user\'s API allowed functions.',
+      }
     case 'stats.vicidial.http_error':
     case 'stats.vicidial.parse_error':
       return {

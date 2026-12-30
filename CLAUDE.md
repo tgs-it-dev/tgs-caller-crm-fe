@@ -750,6 +750,10 @@ servers the stats come from, and whose dialer user ID is whose, through
   (the waiting lines transferred calls go to) and the sale and transfer codes. A new
   address needs the password again, and a warning, since a different dialer under an
   old one's name would mix their calls.
+- **Queues a dialer only implies.** Some dialers' stats don't say which groups are
+  queues, so the API takes every group missing from the dialer's campaign list as a
+  queue and names them in `inferred_ingroups`. The dialog lists them under Closer
+  queues, since a fronter campaign the API user can't see would be among them.
 - **One that can't be reached** says what to do (`dialerTrouble`), with our server's
   address to copy into the dialer's firewall list, and Test again, which only tests.
   Until every dialer is connected the page looks again every 15 seconds.
@@ -770,8 +774,9 @@ servers the stats come from, and whose dialer user ID is whose, through
   The upload shows every change first, and saves none while there is a problem.
 - **The Users form's Dialer section** (`useDialerLink`) sends `dialer_link` with the
   rest, only when it changed, and a first link can count calls from a day.
-- **Mocks** are `mocks/dialers.ts`: Test connection fails for an address with "down"
-  or "denied" in it, and the upload answers with a sample.
+- **Mocks** are `mocks/dialers.ts`: Test connection fails for an address with "down",
+  "denied" or "nolist" (no campaign list allowed) in it, one with "standard" implies
+  its queues, and the upload answers with a sample.
 
 ## Exceptions and interaction detail
 

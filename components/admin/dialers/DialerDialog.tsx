@@ -328,6 +328,14 @@ export function DialerDialog({
               addLabel="Another queue"
               onChange={setQueues}
             />
+            {found?.inferred_ingroups?.length ? (
+              <p className="text-xs leading-[150%] text-slate">
+                This dialer does not say which groups are queues, so these were taken as queues
+                because they are not on its campaign list: {found.inferred_ingroups.join(', ')}. If
+                one is a fronter campaign, the API user can not see it: give it that campaign in
+                VICIdial.
+              </p>
+            ) : null}
             {editingCodes ? (
               <>
                 <CodePicker
