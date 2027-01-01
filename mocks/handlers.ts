@@ -3966,7 +3966,55 @@ function mockScreenshotItem(shot: MockScreenshot) {
  */
 const VIEWER_MAY_POST = ['/auth/', '/realtime/', '/reporting/policy-lookup', '/cart/reveal']
 
+// Location tracking: a Super Admin's switch, off until turned on, and the reports
+// kept in memory. Mirrors `/settings/location-tracking` and `/auth/me/location`.
+let mockLocationTracking = false
+const mockLocations: { user_id: string; status: string; received_at: string }[] = []
+
 export const handlers = [
+  rest.get('/settings/location-tracking', (req, res, ctx) => {
+    if (!mockActor(req.headers.get('authorization'))) {
+      return res(
+        ctx.status(401),
+        ctx.json(authErrorBody('Could not validate credentials', 'auth.not_authenticated'))
+      )
+    }
+    return res(ctx.status(200), ctx.json({ enabled: mockLocationTracking }))
+  }),
+
+  rest.put('/admin/settings/location-tracking', async (req, res, ctx) => {
+    const actor = mockActor(req.headers.get('authorization'))
+    if (!actor || !actor.roles.includes('super_admin')) {
+      return res(
+        ctx.status(403),
+        ctx.json(authErrorBody('Insufficient role for this operation', 'auth.forbidden'))
+      )
+    }
+    const body = (await req.json()) as { enabled: boolean }
+    mockLocationTracking = Boolean(body.enabled)
+    return res(ctx.status(200), ctx.json({ enabled: mockLocationTracking }))
+  }),
+
+  rest.post('/auth/me/location', async (req, res, ctx) => {
+    const actor = mockActor(req.headers.get('authorization'))
+    if (!actor) {
+      return res(
+        ctx.status(401),
+        ctx.json(authErrorBody('Could not validate credentials', 'auth.not_authenticated'))
+      )
+    }
+    const body = (await req.json()) as { status: string }
+    // Off stores nothing, and still answers 204, as the API does.
+    if (mockLocationTracking) {
+      mockLocations.push({
+        user_id: actor.id,
+        status: body.status,
+        received_at: new Date().toISOString(),
+      })
+    }
+    return res(ctx.status(204))
+  }),
+
   // View Only changes nothing: the real API answers every write with 403, so
   // this does too, before any other handler sees it.
   rest.all('*', (req, res, ctx) => {

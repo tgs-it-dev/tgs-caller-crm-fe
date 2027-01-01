@@ -1207,6 +1207,24 @@ email; everyone signs in by username. The first two are one component,
   `superseded-link` — and a newly issued invitation logs its URL to the console,
   the mock equivalent of the backend's `log` transport.
 
+## Location tracking
+
+A Super Admin can have every signed-in browser report where it is. It is off until
+turned on, in a card on Settings (`LocationTrackingCard`, Super Admin only).
+
+- **`components/auth/LocationReporter.tsx`**, mounted in `AppProviders` beside
+  `ScreenGuard`, reads `GET /settings/location-tracking` (any signed-in user) on
+  load, every 15 minutes and when the tab comes back. While it is on it asks the
+  browser (`readBrowserLocation()` in `lib/locationTracking.ts`, the browser's own
+  permission prompt) and sends the answer to `POST /auth/me/location`. A refusal is
+  sent as `denied` and not asked again until a reload. Nothing is asked while it is off.
+- **Nobody is located unknowingly:** a notice on screen says the administrator can see
+  this browser's location, or that the browser is blocking it. Keep that notice.
+- **Not for `/ops`:** the desk sits outside the CRM providers, so it is never asked.
+- **Reading the locations is not built here yet:** the API keeps them and a later
+  screen (Users) will show each person's last one.
+- **Mocks** keep the switch and the reports in memory.
+
 ## Copy and paste
 
 `components/auth/CopyGuard.tsx`, mounted once in `AppProviders`.
